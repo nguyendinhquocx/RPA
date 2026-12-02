@@ -263,6 +263,8 @@ const isUpgradeViewed = () => {
 // tabs API, but tabs.create() needs no user gesture, so nothing is lost. Do NOT
 // await it before opening the panel — that would void the gesture.
 const showUpgradePageIfNeeded = () => {
+  // FORK MODIFICATION (nguyendinhquocx/RPA): do not open promo tabs after an
+  // update. Keep the badge/flag bookkeeping so the NEW badge does not stick.
   return isUpgradeViewed()
   .then(isViewed => {
     if (isViewed) return false
@@ -270,14 +272,7 @@ const showUpgradePageIfNeeded = () => {
     Ext.action.setBadgeText({ text: '' })
 
     return Ext.storage.local.set({ upgrade_not_viewed: '' })
-    .then(() => Ext.tabs.create({
-      // gui=bg + the version: the click decorator cannot reach a tab the
-      // background opens, and this is the page that most wants to know which
-      // version the user just landed on
-      url: goUivUrl(config.urlAfterUpgrade, 'bg'),
-      active: true
-    }))
-    .then(() => true)
+    .then(() => false)
   })
   .catch(e => {
     log.warn(`could not show the upgrade page: ${e && e.message}`)
@@ -2912,16 +2907,15 @@ const markUpgraded = () => {
   })
 }
 
-// Gives a brand new profile its new-user defaults and opens the welcome page.
-// Unlike an update, an install IS the user's own action, so opening the tab
-// right away interrupts nothing.
+// Gives a brand new profile its new-user defaults (no promo page in this fork).
 //
 // Note the write ordering: index.js restoreConfig() merges `...config` LAST, so
 // everything set here survives the panel's first run — including the two flags
 // it would otherwise have guessed wrong, since by then a config exists and its
 // isExistingInstall check would call this profile an upgrade.
 const markFreshInstall = () => {
-  storage.get('config')
+  // FORK MODIFICATION: no automatic welcome tab on first install.
+  return storage.get('config')
   .then(config => {
     return storage.set('config', {
       ...config,
@@ -2945,18 +2939,11 @@ const markFreshInstall = () => {
       configBornFresh: true
     })
   })
-
-  return Ext.tabs.create({
-    url: goUivUrl(config.urlAfterInstall, 'bg'),
-    active: true
-  })
 }
 
 const initOnInstalled = () => {
   if (typeof process !== 'undefined' && process.env.NODE_ENV === 'production') {
-    // re-set on every background start, so the version it carries is the one
-    // the user actually uninstalls from rather than the one they installed
-    Ext.runtime.setUninstallURL(goUivUrl(config.urlAfterUninstall, 'bg'))
+    // FORK MODIFICATION: no uninstall survey redirect (setUninstallURL removed).
 
     chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
       // * Why doesn't it fire in firefox?
