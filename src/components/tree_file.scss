@@ -41,14 +41,6 @@
       transform: translateY(-50%);
     }
 
-    // JS script macros: outline file-with-code icon (Font Awesome
-    // faFileCode). Monochrome on purpose — it should read as "file type",
-    // not as a highlight.
-    .js-file-icon {
-      height: 15px;
-      color: #4a4a44;
-    }
-
     &:hover .more-button {
       display: block;
     }
@@ -158,15 +150,6 @@
       height: 16px;
     }
 
-    // antd icon (a span around the svg) standing in for the folder glyph of
-    // the shipped demo folders
-    .demo-folder-icon {
-      display: inline-flex;
-      align-items: center;
-      font-size: 15px;
-      color: #7a5af5;
-      &.expanded { color: #5b3fd6; }
-    }
   }
 
   .tree-node .tree-node .tree-node-content {

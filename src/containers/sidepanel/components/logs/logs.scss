@@ -137,9 +137,10 @@
         color: orange;
     }
 
-    // MCP bridge lines (Claude Code) — the strip's purple, same source
+    // MCP bridge lines (Claude Code) — calm: neutral grey; the [MCP] prefix
+    // already says what kind of line this is
     &.mcp {
-        color: #5b4bc4;
+        color: #5f6368;
     }
 
     pre {

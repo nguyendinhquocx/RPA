@@ -195,6 +195,12 @@ function scanSource (code, relFile) {
       if (text !== null) add(path.node, isToast ? 'toast' : 'native-dialog', text)
     },
     StringLiteral (path) {
+      // Raw hex colors must not appear in component code — color lives in
+      // sidePanelTheme tokens and the theme scss files (calm single source).
+      if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(path.node.value)) {
+        add(path.node, 'hex', path.node.value)
+        return
+      }
       // Any string literal that ends up rendered inside JSX (children,
       // ternaries, || fallbacks, template pieces) must go through t().
       if (!insideJsxExpression(path)) return

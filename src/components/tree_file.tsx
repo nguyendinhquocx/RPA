@@ -2,10 +2,7 @@ import React from 'react'
 import PropTypes from 'prop-types'
 import { DragSource, DropTarget, DragSourceConnector, DragSourceMonitor, DropTargetConnector, DropTargetMonitor } from 'react-dnd'
 // import { Icon } from 'antd'
-import { MenuFoldOutlined, ExperimentOutlined } from '@ant-design/icons';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-// Deep-path import keeps webpack from bundling the whole icon set
-import { faFileCode } from '@fortawesome/free-regular-svg-icons/faFileCode'
+import { MenuFoldOutlined } from '@ant-design/icons';
 import { cn } from '@/common/utils'
 import { TreeNode, TreeNodeData, TreeNodeProps } from './tree'
 import { safeUpdateIn, compose, isForestEqual } from '@/common/ts_utils'
@@ -97,27 +94,13 @@ export class InternalFileTree extends React.Component<FileTreeProps, FileTreeSta
   renderFileIcon = (data: FileNodeData) => {
     switch (data.type) {
       case FileNodeType.File:
-        // JS script macros are recognized by the .js name suffix — outline
-        // "file with code" icon, monochrome sibling of the classic </> glyph
-        if (/\.js$/i.test(data.name || '')) {
-          return <FontAwesomeIcon icon={faFileCode} className="file-node-icon js-file-icon" />
-        }
-        return (
-          // <img
-          //   src="./img/code.svg"
-          //   className="file-node-icon file-icon"
-          // />
-          <CodeSvg className="file-node-icon file-icon" />
-        )
+        // calm cleanup: ONE functional glyph per kind — every file gets the
+        // same monochrome code glyph (the .js special case and the demo
+        // flask were decoration; the macro TYPE is already in the name)
+        return <CodeSvg className="file-node-icon file-icon" />
 
       case FileNodeType.Folder:
-        // The shipped demo folders ("Demo and QA Test Scripts", "... (Classic)")
-        // sort after the user's folders (storage sortEntries) - the flask marks
-        // them as the test/demo set so the out-of-order position reads as
-        // intended, not as a sorting bug (user request 2026-09-16)
-        if (/^Demo and QA Test Scripts/i.test(data.name || '')) {
-          return <ExperimentOutlined className={cn('file-node-icon', 'folder-icon', 'demo-folder-icon', { expanded: !data.folded })} />
-        }
+        // folder open/closed state stays: it mirrors the folded toggle
         if (!data.folded) {
           return (
             // <img
