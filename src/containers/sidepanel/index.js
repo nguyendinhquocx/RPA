@@ -353,14 +353,10 @@ class Sidepanel extends React.Component {
     this.props.updateUI({ sidebarTab: 'AiChat', aiChatPrefill: prompt })
   }
 
-  // status line sits in the bottom zone, right above the per-tab controls;
-  // while a macro runs it grows by a second line showing the latest log entry
-  // status bar sits in the bottom zone, right above the per-tab controls.
-  // Its FIRST line is the run state in words (never color-only): the six
-  // states are "Đang chạy" / "Tạm dừng" / "Đã dừng" / "Hoàn tất" / "Lỗi" /
-  // "Sẵn sàng" (idle, muted); the wait row below covers "Đang chờ Ns" vs
-  // "Timeout sau Ns" while a finder sleeps. The full detail (line counter,
-  // round counter, result log line) stays in the tooltip.
+  // Status lives above the per-tab controls. Its first line uses seven
+  // readable states (ready, running, recording, paused, stopped, success,
+  // error); auto-wait adds a second line that distinguishes sleep countdown
+  // from timeout. Full run details remain in the tooltip.
   getRunStateLabel = ({ tone, isPlaying }) => {
     if (this.props.player.status === C.PLAYER_STATUS.PAUSED) return t('status.paused')
     if (this.props.status === C.APP_STATUS.RECORDER) return t('status.recording')

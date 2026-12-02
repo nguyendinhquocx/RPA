@@ -153,7 +153,8 @@ const sidePanelTheme = {
     colorPrimary: '#1a1a1a',
     colorText: '#1a1a1a',
     colorTextSecondary: '#5f6368',
-    colorTextTertiary: '#9aa0a6',
+    colorTextTertiary: '#5f6368',
+    colorTextPlaceholder: '#5f6368',
     colorBgContainer: '#ffffff',
     colorBgElevated: '#ffffff',
     colorLink: '#1a1a1a'

@@ -313,9 +313,10 @@ function evalDictObject (node) {
 }
 
 // ---------------------------------------------------------------------------
-// Whitelist: [{ file, string, reason }] — file is repo-relative with forward
-// slashes; string matches the trimmed literal exactly (substring match so
-// interpolated templates can whitelist their static frame).
+// Whitelist: [{ file, line, kind?, string, reason }]. `file` is an exact
+// repo-relative path, `line` is the finding's source line, and `string` must
+// exactly equal its trimmed text (including `${...}` template placeholders).
+// Optional `kind` adds another exact fence; there is no substring exemption.
 // ---------------------------------------------------------------------------
 
 function loadWhitelist () {
