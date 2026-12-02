@@ -17,7 +17,8 @@ import { FocusArea } from '../../reducers/state'
 import { StorageStrategyType, getStorageManager } from '../../services/storage'
 import { openSettings } from '@/ext/common/tab'
 import { MacroResultStatus } from '../../services/kv_data/macro_extra_data'
-import { isScriptRunning, onScriptEvent } from '../../modules/script_runner'
+import { isScriptPaused, isScriptRunning, onScriptEvent } from '../../modules/script_runner'
+import { Player } from '@/common/player'
 import { initMcpBridge, emergencyStopMcp } from '@/services/mcp_bridge'
 import { initDesktopAppPanelLink } from '@/services/desktop_app/panel_link'
 import { renderLogType } from '@/common/macro_log'
@@ -52,6 +53,18 @@ class Sidepanel extends React.Component {
     },
     fullStatusText: '',
     shortStatus: '',
+    // 'stopped' | 'running' | 'paused' — mirrors the JS script runner, so the
+    // status bar can show "Tạm dừng" while a script holds at a pause point
+    // (the runner lives outside redux; the player status never moves)
+    scriptStatus: isScriptRunning() ? (isScriptPaused() ? 'paused' : 'running') : 'stopped',
+    // structured outcome of the LAST finished run — { kind, macroId } with
+    // kind 'success' | 'error' | 'stopped'. Set from the classic player's
+    // stopReason or the script runner's done event, both tied to the macro
+    // the run belonged to. Never inferred from log text: a macro named or
+    // logging "stopped" must not read as a user stop (and a stop of macro A
+    // must not survive selecting macro B — see the src-change clear in
+    // componentDidUpdate).
+    lastRun: null,
     // { label, remainingS } while a finder auto-waits during a script run
     scriptWait: null,
     // pop-out IDE window open → sidebar greys out (see checkIdeWindowOpen)
@@ -267,6 +280,9 @@ class Sidepanel extends React.Component {
   // because the config may hydrate only after the first render.
   componentWillUnmount() {
     window.removeEventListener('hashchange', this.openDebugProviderChoice)
+    if (this.unsubscribeScriptStatus) this.unsubscribeScriptStatus()
+    if (this.unsubscribeScriptDone) this.unsubscribeScriptDone()
+    if (this.unsubscribeScriptWait) this.unsubscribeScriptWait()
   }
 
   openDebugProviderChoice = () => {
@@ -356,22 +372,67 @@ class Sidepanel extends React.Component {
   // Status lives above the per-tab controls. Its first line uses seven
   // readable states (ready, running, recording, paused, stopped, success,
   // error); auto-wait adds a second line that distinguishes sleep countdown
-  // from timeout. Full run details remain in the tooltip.
+  // from deadline timeout. Full run details remain in the tooltip.
   getRunStateLabel = ({ tone, isPlaying }) => {
     if (this.props.player.status === C.PLAYER_STATUS.PAUSED) return t('status.paused')
     if (this.props.status === C.APP_STATUS.RECORDER) return t('status.recording')
+    // a JS script pauses OUTSIDE the player — the runner event says so
+    if (this.state.scriptStatus === 'paused') return t('status.paused')
     if (isPlaying) return t('status.running')
 
-    // the latest finished-run line decides stopped-vs-result: both runners
-    // end a manual stop with a "stopped" line ("Macro was stopped manually"
-    // from the classic player, "<name> stopped: …" from scripts) — checked
-    // BEFORE the error tone so a user stop never reads as "Lỗi"
-    const lastMacroLog = this.getLatestMacroLog()
-    if (/\bstopped\b/i.test(lastMacroLog)) return t('status.stopped')
+    // stopped-vs-result comes from the STRUCTURED outcome of the current
+    // run (classic player.stopReason / script runner done event, tied to the
+    // run's macro id) — checked BEFORE the error tone so a user stop never
+    // reads as "Lỗi", and never from log text: a macro named or logging
+    // "stopped" must not flip the label
+    const lastRun = this.state.lastRun
+    if (lastRun) {
+      if (lastRun.kind === 'stopped') return t('status.stopped')
+      if (lastRun.kind === 'success') return t('status.done')
+      if (lastRun.kind === 'error') return t('status.error')
+    }
 
     if (tone === 'error') return t('status.error')
     if (tone === 'success') return t('status.done')
     return t('status.ready')
+  }
+
+  // classic wait kinds (player.timeoutStatus.type): 'pause' and 'delay' are
+  // fixed sleeps (they only ever count down); everything else — page load,
+  // element wait, Vision search, OCR — is a deadline wait that can end in a
+  // timeout. Literal keys only — a computed key would be unverifiable by the
+  // i18n audit. An unknown kind is engine data and shows as-is.
+  getWaitKindLabel = (type) => {
+    switch (type) {
+      case 'pause': return t('status.waitKindPause')
+      case 'delay': return t('status.waitKindDelay')
+      case 'OCR in progress': return t('status.waitKindOcr')
+      case 'Tag waiting': return t('status.waitKindTag')
+      case 'Vision waiting': return t('status.waitKindVision')
+      case 'wait': return t('status.waitKindPage')
+      default: return type
+    }
+  }
+
+  getWaitRow = ({ scriptWait }) => {
+    const scriptRow = scriptWait
+      ? {
+          label: scriptWait.label,
+          remainingS: scriptWait.remainingS,
+          countdownOnly: !!scriptWait.countdownOnly
+        }
+      : null
+
+    const ts = this.props.player && this.props.player.timeoutStatus
+    const classicRow = (ts && ts.type && ts.total)
+      ? {
+          label: this.getWaitKindLabel(ts.type),
+          remainingS: Math.max(0, Math.ceil((ts.total - (ts.past || 0)) / 1000)),
+          countdownOnly: ts.type === 'pause' || ts.type === 'delay'
+        }
+      : null
+
+    return scriptRow || classicRow
   }
 
   renderStatusBar = () => {
@@ -388,8 +449,12 @@ class Sidepanel extends React.Component {
     const lastLogText = lastLog && typeof lastLog.text === 'string' ? lastLog.text : null
     // an auto-wait outranks the last log on the second line: it is the reason
     // nothing is happening, and it counts down, so it has to be readable —
-    // this row wraps to two lines rather than truncating the locator away
+    // this row wraps to two lines rather than truncating the locator away.
+    // Both runners feed the same row: the JS script runner publishes 'wait'
+    // events; a classic run publishes player.timeoutStatus (sleep kinds and
+    // deadline waits get different text, see getWaitRow).
     const { scriptWait } = this.state
+    const waitRow = this.getWaitRow({ scriptWait })
     const aiRunning = !!(this.props.ui && this.props.ui.aiRunningMacro)
     const stateLabel = this.getRunStateLabel({ tone, isPlaying })
     // while playing, the detail line IS the interesting text (line counter,
@@ -435,20 +500,21 @@ class Sidepanel extends React.Component {
           </button>
         ) : null}
         </div>
-        {scriptWait ? (
-          // countdownOnly: a fixed wait (uiv.sleep) just counts down — only
-          // deadline waits (finders, page loads, downloads) end in a timeout
-          <Tooltip title={scriptWait.countdownOnly
-            ? t('status.waitTitleSleep', { label: scriptWait.label, seconds: scriptWait.remainingS })
-            : t('status.waitTitleTimeout', { label: scriptWait.label, seconds: scriptWait.remainingS })}>
+        {waitRow ? (
+          // countdownOnly: a fixed wait (uiv.sleep, classic pause/delay) just
+          // counts down — only deadline waits (finders, page loads, downloads,
+          // OCR/Vision) end in a timeout
+          <Tooltip title={waitRow.countdownOnly
+            ? t('status.waitTitleSleep', { label: waitRow.label, seconds: waitRow.remainingS })
+            : t('status.waitTitleTimeout', { label: waitRow.label, seconds: waitRow.remainingS })}>
             <span className="status-wait">
               {/* countdown before the label, so the part that wraps away is the
                   tail of the label and never the seconds-remaining — a long
                   label (an "open" carries up to 60 chars of url) used to fill
                   both clamped lines and push the countdown out of sight */}
-              {scriptWait.countdownOnly
-                ? t('status.waitingSleep', { label: scriptWait.label, seconds: scriptWait.remainingS })
-                : t('status.waitingTimeout', { label: scriptWait.label, seconds: scriptWait.remainingS })}
+              {waitRow.countdownOnly
+                ? t('status.waitingSleep', { label: waitRow.label, seconds: waitRow.remainingS })
+                : t('status.waitingTimeout', { label: waitRow.label, seconds: waitRow.remainingS })}
             </span>
           </Tooltip>
         ) : lastLogText ? (
@@ -500,6 +566,13 @@ class Sidepanel extends React.Component {
   // script runner's status event — one signal for the whole script, not one
   // per bridge command)
   onAnyRunStarted = () => {
+    // remember WHICH macro this run belongs to — the outcome recorded at run
+    // end carries this id, so a later selection change can tell a fresh view
+    // from a stale result
+    const src = this.props.editing && this.props.editing.meta && this.props.editing.meta.src
+    this._activeRunMacroId = (src && src.id) || null
+    this.setState({ lastRun: null })
+
     if (this.getActiveTab() === 'Files') {
       this._returnToFilesAfterPlay = true
       this._logCountAtPlayStart = (this.props.logs_ || []).length
@@ -547,6 +620,7 @@ class Sidepanel extends React.Component {
     // runs — only the stopped<->running edges count.
     this._scriptRunActive = false
     this.unsubscribeScriptStatus = onScriptEvent('status', (status) => {
+      const patch = { scriptStatus: status }
       if (status === 'running' && !this._scriptRunActive) {
         this._scriptRunActive = true
         this.onAnyRunStarted()
@@ -554,7 +628,19 @@ class Sidepanel extends React.Component {
         this._scriptRunActive = false
         this.onAnyRunEnded()
       }
-      if (status === 'stopped') this.setState({ scriptWait: null })
+      if (status === 'stopped') patch.scriptWait = null
+      this.setState(patch)
+    })
+
+    // structured outcome for script runs: the done event carries the real
+    // verdict (ok / error / 'Script stopped') — no log-text guessing
+    this.unsubscribeScriptDone = onScriptEvent('done', ({ ok, error }) => {
+      this.setState({
+        lastRun: {
+          kind: ok ? 'success' : (error === 'Script stopped' ? 'stopped' : 'error'),
+          macroId: this._activeRunMacroId || null
+        }
+      })
     })
 
     // A finder auto-waiting is the one thing a run does that looks like a hang,
@@ -564,7 +650,6 @@ class Sidepanel extends React.Component {
     this.unsubscribeScriptWait = onScriptEvent('wait', (wait) => {
       this.setState({ scriptWait: wait })
     })
-
     // fill the status bar right away — componentDidUpdate only fires on prop
     // changes, so without this the bar starts out empty
     this.refreshStatusText()
@@ -632,6 +717,14 @@ class Sidepanel extends React.Component {
       this.maybeOpenAiChatOnFirstRun()
     }
 
+    // selecting a different macro starts a fresh view: the previous run's
+    // structured outcome belongs to ITS macro id and must not label the new
+    // selection (stopping macro A then opening macro B shows "Sẵn sàng",
+    // not a leftover "Đã dừng")
+    if (prevProps.editing.meta.src !== this.props.editing.meta.src) {
+      this.setState({ lastRun: null })
+    }
+
     // replay started while the Files tab is open: show the run in the Macro
     // tab. JS script runs are EXCLUDED here: every uiv.* call is its own
     // short player run, so the status flips per command and this logic would
@@ -641,9 +734,20 @@ class Sidepanel extends React.Component {
       this.onAnyRunStarted()
     }
 
-    // replay ended: go back to Files on success; on error stay on the Macro
-    // tab, where the failed command and the error status are visible
+    // replay ended: record the STRUCTURED outcome from the player's own
+    // stopReason (MANUAL stop / COMPLETE / ERROR) for the status label, then
+    // go back to Files on success; on error stay on the Macro tab, where the
+    // failed command and the error status are visible
     if (!isScriptRunning() && prevProps.status === C.APP_STATUS.PLAYER && this.props.status !== C.APP_STATUS.PLAYER) {
+      const reason = this.props.player && this.props.player.stopReason
+      const END = Player.C.END_REASON
+      const kind = reason === END.MANUAL ? 'stopped'
+        : reason === END.ERROR ? 'error'
+          : reason === END.COMPLETE ? 'success'
+            : null
+      if (kind) {
+        this.setState({ lastRun: { kind, macroId: this._activeRunMacroId || null } })
+      }
       this.onAnyRunEnded()
     }
 
@@ -695,7 +799,7 @@ class Sidepanel extends React.Component {
               this._lastMacroLog = null
               switch (player.status) {
                 case C.PLAYER_STATUS.PLAYING: {
-                  const { nextCommandIndex, loops, currentLoop, timeoutStatus } = player
+                  const { nextCommandIndex, loops, currentLoop } = player
                   if (nextCommandIndex === null || loops === null || currentLoop === 0) {
                     return ''
                   }
@@ -719,11 +823,9 @@ class Sidepanel extends React.Component {
                         ...(loops > 1 ? [t('status.round', { current: currentLoop, total: loops })] : [])
                       ]
 
-                  if (timeoutStatus && timeoutStatus.type && timeoutStatus.total) {
-                    const { type, total, past } = timeoutStatus
-                    parts.unshift(`${type} ${past / 1000}s (${total / 1000})`)
-                  }
-
+                  // wait countdowns (sleep vs deadline timeout) live on their
+                  // own dedicated second line — see renderStatusBar's
+                  // status-wait row fed by getWaitRow
                   return parts.join(' | ')
                 }
 

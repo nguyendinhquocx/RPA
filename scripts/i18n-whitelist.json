@@ -115,7 +115,7 @@
     "file": "src/containers/sidepanel/index.js",
     "string": "Files",
     "reason": "persisted sidebarTab key fallback, not rendered chrome",
-    "line": 863,
+    "line": 965,
     "kind": "jsx-expr-string"
   },
   {

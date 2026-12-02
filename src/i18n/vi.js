@@ -57,6 +57,15 @@ export default {
     waitingTimeout: 'Timeout sau ${seconds}s — ${label}',
     waitTitleSleep: '${label} — còn ${seconds}s',
     waitTitleTimeout: '${label} — hết giờ sau ${seconds}s',
+    // classic runner wait kinds (player.timeoutStatus.type) — sleep kinds
+    // (pause/delay) count down to nothing, deadline kinds can end in a
+    // timeout; technical terms (pause, OCR, Vision) stay English
+    waitKindPause: 'lệnh pause',
+    waitKindDelay: 'nghỉ giữa lệnh',
+    waitKindOcr: 'OCR',
+    waitKindTag: 'phần tử',
+    waitKindVision: 'ảnh Vision',
+    waitKindPage: 'trang tải',
     showLogTitle: 'Xem log đầy đủ (Dữ liệu > Log)',
     openLog: 'Log',
     fixWithAi: 'Sửa bằng AI',
@@ -318,6 +327,9 @@ export default {
     findValueNeeded: 'Tìm: cần giá trị',
     findValueBody: 'Target trên dòng này là biến \'${name}\', editor không tự suy ra giá trị. Nhập giá trị để thử:',
     findError: 'Tìm: ${error}',
+    findNoMatches: 'Find: không có match nào cho ${probe}',
+    findOnScreen: 'trên MÀN HÌNH',
+    findHiddenMatches: '${count} match bị ẩn — hiện phần tử lên trước (bấm toggle/icon của nó)',
     imageAlt: 'ảnh',
     cursorOnFinderLine: 'Đặt con trỏ vào dòng có lệnh tìm kiếm — một finder uiv hoặc click/move, hoặc bao ngoài nó, với chuỗi literal (\'...\') làm target',
     testingAiFind: 'Đang thử uiv.ai.find — một lần gọi model thật…',

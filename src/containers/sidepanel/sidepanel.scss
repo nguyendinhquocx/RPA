@@ -238,7 +238,9 @@
     .cta-alt {
       margin: 4px 0 0;
       font-size: 12px;
-      color: #9aa4b2;
+      // secondary text still has to READ: >=4.5:1 on the white empty state
+      // (the old #9aa4b2 was ~2.9:1)
+      color: #5f6368;
     }
   }
 
@@ -627,6 +629,11 @@ html[data-theme='dark'] .sidepanel {
 
     .cta-text {
       color: #9aa4b2;
+    }
+
+    // keep the light-mode secondary color out of dark: muted but readable
+    .cta-alt {
+      color: #b6bfcc;
     }
   }
 }

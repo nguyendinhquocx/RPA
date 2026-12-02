@@ -933,12 +933,12 @@ class ScriptView extends React.Component {
       if (!r.ok) {
         message.error(t('scriptView.findError', { error: r.error }), 3)
       } else if (r.count === 0) {
-        message.warning(
-          `Find: no matches for ${kind}('${target}')` +
-          (onDesktop ? ' on the SCREEN' : '') +
-          (r.hiddenCount ? ` — ${r.hiddenCount} hidden match(es) exist; reveal the element first (click its toggle/icon)` : ''),
-          3.5
-        )
+        // the kind/target go through as runtime data (${probe}); the static
+        // sentence around them is chrome and lives in the dict
+        let noMatch = t('scriptView.findNoMatches', { probe: `${kind}('${target}')` })
+        if (onDesktop) noMatch += ' ' + t('scriptView.findOnScreen')
+        if (r.hiddenCount) noMatch += ' ' + t('scriptView.findHiddenMatches', { count: r.hiddenCount })
+        message.warning(noMatch, 3.5)
       } else if (onDesktop) {
         // a screen search cannot be flashed inside the page — the matches are
         // drawn on the capture itself, in the desktop screenshot viewer

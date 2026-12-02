@@ -4,12 +4,14 @@
 // Direction (owner-approved): white background, near-black text (#1a1a1a),
 // light grey surfaces. No purple/lavender, no blue gradient, no pastel
 // status fills. Operational state is carried by TEXT (status bar words,
-// banner states), color only supports it. Dark theme is untouched — rules
-// that could leak into html[data-theme='dark'] are re-pinned explicitly.
+// banner states), color only supports it.
 //
-// Antd token counterpart lives in sidePanelTheme (src/index.js).
-
-.sidepanel {
+// LIGHT-MODE ONLY: every rule below is scoped under
+// html:not([data-theme='dark']) so a dark profile keeps its dark surfaces —
+// the calm light look must never leak into dark mode. The antd token
+// counterpart (sidePanelTheme in src/index.js) is likewise skipped in dark.
+// src/styles/** dark sources are untouched.
+html:not([data-theme='dark']) .sidepanel {
   // --- antd bits the panel uses -------------------------------------------
   // Tabs: the segmented pill row becomes grey-on-white with a thin black
   // underline for the active tab. The overflow "more" control is VISIBLE
@@ -116,6 +118,12 @@
 
       .mcp-stop.ant-btn {
         box-shadow: 0 0 0 1px #fff; // boundary on the black strip
+      }
+
+      // focus on the black strip: the default black ring would vanish into
+      // the background — flip it to white so keyboard focus stays visible
+      :focus-visible {
+        outline-color: #fff;
       }
     }
 
@@ -227,7 +235,7 @@
 // --- portal surfaces (antd renders these to document.body, OUTSIDE the
 // .sidepanel element — they must not be nested under it) ---------------------
 // post-it hint → calm white card
-.interface-hint-popover {
+html:not([data-theme='dark']) .interface-hint-popover {
   --antd-arrow-background-color: #ffffff;
 
   .ant-popover-inner {
@@ -241,8 +249,9 @@
   }
 }
 
-// macro upgrade notice: grey reassure box instead of blue
-.macro-setup-dialog .macro-setup-reassure {
+// macro upgrade notice: grey reassure box instead of blue (light only — the
+// dark twin below keeps its own values)
+html:not([data-theme='dark']) .macro-setup-dialog .macro-setup-reassure {
   background: #f6f7f8;
   border-color: #e5e7eb;
 }
@@ -255,7 +264,7 @@ html[data-theme='dark'] .macro-setup-dialog .macro-setup-reassure {
 }
 
 // context menu hover: grey (overrides the blue #ecf6fd in sidepanel.scss —
-// both top-level, same specificity, later file wins)
-.context-menu .ant-menu .ant-menu-item:hover {
+// both target the same selectors, the light guard keeps it out of dark mode)
+html:not([data-theme='dark']) .context-menu .ant-menu .ant-menu-item:hover {
   background: #f1f3f4;
 }

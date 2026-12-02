@@ -87,19 +87,8 @@
     }
 }
 
-// "Load Image" pseudo-button in the Data tab's bottom bar (a label wrapping a
-// hidden file input, styled as an antd primary button)
-.tab-bottom-bar .load-image-button {
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-
-    label {
-        padding: 0 15px;
-        cursor: pointer;
-    }
-}
+// (the "Load Image" control is a real antd Button now — the old
+// label-around-a-hidden-input pseudo-button styles are gone with it)
 
 .log-content {
     list-style: none;

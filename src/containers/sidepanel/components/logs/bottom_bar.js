@@ -190,21 +190,29 @@ class LogsBottomBar extends React.Component {
     )
   }
 
+  onClickImportImage = () => {
+    this.imageFileInput.click()
+  }
+
   renderVisionControls () {
     return (
       <React.Fragment>
-        <span className="load-image-button ant-btn ant-btn-primary">
-          <label htmlFor="sidepanel_select_image_files">{t('data.loadImage')}</label>
-          <input
-            multiple
-            type="file"
-            accept="image/*"
-            id="sidepanel_select_image_files"
-            onChange={this.onImageFileChange}
-            ref={ref => { this.imageFileInput = ref }}
-            style={{ display: 'none' }}
-          />
-        </span>
+        {/* semantic button (Tab + Enter/Space opens the file chooser) — the
+            old label-wrapping-a-hidden-input was click-only and had no
+            accessible role. The hidden input stays OUTSIDE the button so its
+            programmatic click cannot bubble back into the button handler. */}
+        <Button type="primary" onClick={this.onClickImportImage}>
+          {t('data.loadImage')}
+        </Button>
+        <input
+          multiple
+          type="file"
+          accept="image/*"
+          id="sidepanel_select_image_files"
+          onChange={this.onImageFileChange}
+          ref={ref => { this.imageFileInput = ref }}
+          style={{ display: 'none' }}
+        />
         <Button style={{ marginLeft: 'auto' }} onClick={this.exportAllVisions}>{t('data.exportAll')}</Button>
       </React.Fragment>
     )

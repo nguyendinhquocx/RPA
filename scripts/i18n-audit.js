@@ -5,15 +5,20 @@
 //   1. Dict parity — every t(key, vars) call site resolves to a real key in
 //      src/i18n/vi.js, and ${placeholder} sets match exactly (both ways).
 //   2. Call-site coverage — the inventory files (side panel UI + shared
-//      dialogs/actions in scope) must not contain raw chrome text: JSX text,
-//      UI attribute strings, prompt/confirm/modal config literals, toast
-//      template literals. Violations are reported unless whitelisted in
-//      scripts/i18n-whitelist.json (technical terms, runtime data strings).
+//      dialogs/actions in scope) must not contain raw chrome text: JSX text
+//      (snake_case included), UI attribute strings, prompt/confirm/modal
+//      config literals, toast template literals AND concatenated ('a' + b)
+//      toasts. Violations are reported unless whitelisted in
+//      scripts/i18n-whitelist.json (technical terms, runtime data strings);
+//      one whitelist entry exempts exactly ONE finding — a duplicate literal
+//      on the same line needs its own duplicated entry.
 //   3. Mutation self-test — the scanner and dict checks are themselves
 //      tested against small fixtures: an untranslated literal MUST be
 //      caught, a whitelisted literal MUST pass, a missing key / wrong
-//      interpolation MUST fail. An audit that cannot fail is not trusted,
-//      so the self-test runs on every invocation.
+//      interpolation / dynamic t() key / non-literal vars object / rendered
+//      snake_case / concatenated toast / same-line whitelist collision MUST
+//      fail. An audit that cannot fail is not trusted, so the self-test
+//      runs on every invocation.
 //
 // Exit 0 = clean. Non-zero = findings (or a broken self-test).
 // Usage: node scripts/i18n-audit.js [--dict-only]
@@ -80,13 +85,18 @@ const NATIVE_DIALOG_CALLEES = new Set(['prompt', 'confirm', 'alert'])
 
 const HAS_TEXT = /[\p{L}]{2,}/u
 // Config tokens (view ids etc.) are not chrome: snake_case single tokens.
+// The exemption applies ONLY to strings that feed logic (class names,
+// config values, persisted keys). Rendered chrome (JSX text nodes, visible
+// UI attributes) is scanned even in snake_case — placeholder_case_text on
+// screen is untranslated UI, not a config id.
 const CONFIG_TOKEN = /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/
+const VISIBLE_KINDS = new Set(['jsx-text', 'jsx-attr'])
 
-function hasChromeText (s) {
+function hasChromeText (s, kind) {
   const trimmed = s.trim()
   if (!trimmed || trimmed.length < 2) return false
   if (!HAS_TEXT.test(trimmed)) return false
-  if (CONFIG_TOKEN.test(trimmed)) return false
+  if (CONFIG_TOKEN.test(trimmed) && !VISIBLE_KINDS.has(kind)) return false
   return true
 }
 
@@ -137,12 +147,27 @@ function templateQuasiText (node) {
   return raw
 }
 
+// Concatenated chrome ('Saved ' + name + ' items'): walk the '+' tree and
+// keep every literal piece — the static fragments carry the words even when
+// runtime values sit between them. Returns null when no literal is found.
+function concatText (node) {
+  const parts = []
+  const walk = (n) => {
+    if (!n) return
+    if (n.type === 'StringLiteral') { parts.push(n.value); return }
+    if (n.type === 'TemplateLiteral') { parts.push(templateQuasiText(n) || ''); return }
+    if (n.type === 'BinaryExpression' && n.operator === '+') { walk(n.left); walk(n.right) }
+  }
+  walk(node)
+  return parts.length ? parts.join('+') : null
+}
+
 function scanSource (code, relFile) {
   const ast = parse(code, relFile)
   const findings = []
 
   const add = (node, kind, text) => {
-    if (!hasChromeText(text)) return
+    if (!hasChromeText(text, kind)) return
     findings.push({
       file: relFile,
       line: node.loc ? node.loc.start.line : 0,
@@ -170,10 +195,10 @@ function scanSource (code, relFile) {
       if (ENGINE_OBJ_KEYS.has(key)) return
       if (!UI_OBJ_KEYS.has(key)) return
       const value = path.node.value
-      const text = literalText(value)
-      if (text !== null) return add(path.node, 'obj-prop', text)
-      const quasi = templateQuasiText(value)
-      if (quasi !== null) add(path.node, 'obj-prop', quasi)
+      let text = literalText(value)
+      if (text === null) text = templateQuasiText(value)
+      if (text === null) text = concatText(value) // message: 'Saved ' + n
+      if (text !== null) add(path.node, 'obj-prop', text)
     },
     CallExpression (path) {
       const callee = path.node.callee
@@ -192,6 +217,7 @@ function scanSource (code, relFile) {
       const first = path.node.arguments[0]
       let text = literalText(first)
       if (text === null) text = templateQuasiText(first) // message.success(`Saved ${n} items`)
+      if (text === null) text = concatText(first) // message.success('Saved ' + n)
       if (text !== null) add(path.node, isToast ? 'toast' : 'native-dialog', text)
     },
     StringLiteral (path) {
@@ -231,17 +257,29 @@ function extractUsedKeys (code, relFile) {
       const callee = path.node.callee
       if (callee.type !== 'Identifier' || callee.name !== 't') return
       const first = path.node.arguments[0]
-      if (!first || first.type !== 'StringLiteral') return // dynamic key — cannot verify
       const varsNode = path.node.arguments[1]
-      const vars = []
-      if (varsNode && varsNode.type === 'ObjectExpression') {
-        for (const prop of varsNode.properties) {
-          if (prop.type === 'ObjectProperty' && prop.key && (prop.key.name || prop.key.value)) {
-            vars.push(String(prop.key.name || prop.key.value))
+      const use = {
+        file: relFile,
+        line: path.node.loc ? path.node.loc.start.line : 0,
+        key: first && first.type === 'StringLiteral' ? first.value : null,
+        vars: [],
+        dynamicKey: !first || first.type !== 'StringLiteral',
+        unsupportedVars: false
+      }
+      if (varsNode) {
+        if (varsNode.type !== 'ObjectExpression' || varsNode.properties.some((p) => p.type !== 'ObjectProperty')) {
+          // an interpolated vars object the audit cannot statically verify
+          // (an identifier, a spread, a computed call) — must FAIL, not skip
+          use.unsupportedVars = true
+        } else {
+          for (const prop of varsNode.properties) {
+            if (prop.type === 'ObjectProperty' && prop.key && (prop.key.name || prop.key.value)) {
+              use.vars.push(String(prop.key.name || prop.key.value))
+            }
           }
         }
       }
-      uses.push({ file: relFile, key: first.value, vars, node: path.node })
+      uses.push(use)
     }
   })
 
@@ -264,6 +302,14 @@ function placeholdersOf (value) {
 function checkDict (dict, uses) {
   const errors = []
   for (const use of uses) {
+    if (use.dynamicKey) {
+      errors.push(`${use.file}:${use.line}: dynamic t() key — the audit cannot verify it; use a literal key`)
+      continue
+    }
+    if (use.unsupportedVars) {
+      errors.push(`${use.file}:${use.line}: unsupported interpolation for t("${use.key}") — vars must be a plain object literal`)
+      continue
+    }
     const entry = resolvePath(dict, use.key)
     if (typeof entry !== 'string') {
       errors.push(`${use.file}: missing dict key "${use.key}" (vi.js has no such entry)`)
@@ -317,6 +363,8 @@ function evalDictObject (node) {
 // repo-relative path, `line` is the finding's source line, and `string` must
 // exactly equal its trimmed text (including `${...}` template placeholders).
 // Optional `kind` adds another exact fence; there is no substring exemption.
+// ONE ENTRY EXEMPTS EXACTLY ONE FINDING: a second identical literal on the
+// same line needs its own duplicated entry, or it stays a finding.
 // ---------------------------------------------------------------------------
 
 function loadWhitelist () {
@@ -331,12 +379,20 @@ function loadWhitelist () {
 }
 
 function applyWhitelist (findings, whitelist) {
+  // consume-once: each whitelist entry suppresses exactly one matching
+  // finding. A `.some()`-style predicate could hide ANY number of duplicate
+  // same-line findings behind one entry — new UI could silently inherit an
+  // old exemption.
+  const remaining = whitelist.map((w) => ({ w, used: false }))
   return findings.filter((f) => {
-    // A whitelist exception is pinned to one exact finding location and
-    // literal. Substring/file-wide exemptions can accidentally hide new UI.
-    return !whitelist.some((w) =>
-      f.file === w.file && f.line === w.line && f.text === w.string && (!w.kind || f.kind === w.kind)
+    const idx = remaining.findIndex(({ w, used }) =>
+      !used &&
+      f.file === w.file && f.line === w.line && f.text === w.string &&
+      (!w.kind || f.kind === w.kind)
     )
+    if (idx === -1) return true
+    remaining[idx].used = true
+    return false
   })
 }
 
@@ -398,6 +454,41 @@ function selfTest () {
   const f6 = scanSource(`<span>{t('ok')} · <em>Raw label</em></span>`, 'fixture.jsx')
   expect('t() call must not be flagged', !f6.some((f) => f.text === 'ok'))
   expect('raw label next to t() must be flagged', f6.some((f) => f.text === 'Raw label'))
+
+  // 7. A dynamic t() key MUST fail the dict check, not silently skip it —
+  //    a renamed key behind a variable would otherwise never be noticed.
+  const uses7 = extractUsedKeys(`const k = 'a.b'
+const x = t(k)`, 'fixture.js')
+  expect('dynamic t() key must be recorded', uses7.length === 1 && uses7[0].dynamicKey === true)
+  const e7 = checkDict(fixtureDict, uses7)
+  expect('dynamic t() key must fail', e7.length === 1 && /dynamic t\(\) key/.test(e7[0]))
+
+  // 8. Interpolation vars the audit cannot statically verify MUST fail.
+  const uses8 = extractUsedKeys(`const x = t('ok', vars)`, 'fixture.js')
+  expect('non-literal vars must be recorded', uses8.length === 1 && uses8[0].unsupportedVars === true)
+  const e8 = checkDict(fixtureDict, uses8)
+  expect('non-literal vars must fail', e8.length === 1 && /unsupported interpolation/.test(e8[0]))
+
+  // 9. A rendered snake_case literal is untranslated UI — MUST be caught,
+  //    while the same snake_case shape feeding logic (toast/config) stays
+  //    exempt as a config token.
+  const f9 = scanSource('<div>no_match_found</div>', 'fixture.jsx')
+  expect('rendered snake_case text must be flagged', f9.some((f) => f.kind === 'jsx-text' && f.text === 'no_match_found'))
+  const f9b = scanSource(`message.success('log_filter_applied')`, 'fixture.js')
+  expect('snake_case config token outside rendered chrome must pass', !f9b.some((f) => f.text === 'log_filter_applied'))
+
+  // 10. A concatenated toast MUST be caught ('Saved ' + n).
+  const f10 = scanSource(`message.success('Created folder ' + name)`, 'fixture.js')
+  expect('concatenated toast must be flagged', f10.some((f) => f.kind === 'toast' && f.text.includes('Created folder')))
+
+  // 11. One whitelist entry exempts exactly ONE finding: a duplicate literal
+  //     on the SAME line needs its own duplicated entry.
+  const f11 = scanSource('<><Button>Save changes</Button><Button>Save changes</Button></>', 'fixture.jsx')
+  expect('same-line duplicates are both findings', f11.length === 2 && f11[0].line === f11[1].line)
+  const wl11 = [{ file: 'fixture.jsx', line: f11[0].line, string: 'Save changes', reason: 'self-test' }]
+  expect('single entry must leave the duplicate visible', applyWhitelist(f11, wl11).length === 1)
+  const wl11b = wl11.concat([{ file: 'fixture.jsx', line: f11[1].line, string: 'Save changes', reason: 'self-test' }])
+  expect('duplicated entry covers the duplicate', applyWhitelist(f11, wl11b).length === 0)
 
   return failures
 }
