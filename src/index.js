@@ -140,14 +140,23 @@ window['store'] = store
 const container = document.getElementById('root');
 const root = createRoot(container); // createRoot(container!) if you use TypeScript
 
-// Fresher look for the side panel via antd v5 design tokens (rounded corners,
-// softer borders). Scoped to the side panel window so the IDE keeps its look.
+// Calm look for the side panel via antd v5 design tokens: white surfaces,
+// near-black text, light grey borders — the neutral counterpart of the
+// sidepanel-theme.scss override. Scoped to the side panel window so the IDE
+// keeps its look.
 const sidePanelTheme = {
   token: {
     borderRadius: 8,
     controlHeight: 30,
-    colorBorder: '#d9dde3',
-    colorPrimary: '#1a6ce0'
+    colorBorder: '#dadce0',
+    colorBorderSecondary: '#e8eaed',
+    colorPrimary: '#1a1a1a',
+    colorText: '#1a1a1a',
+    colorTextSecondary: '#5f6368',
+    colorTextTertiary: '#9aa0a6',
+    colorBgContainer: '#ffffff',
+    colorBgElevated: '#ffffff',
+    colorLink: '#1a1a1a'
   }
 }
 

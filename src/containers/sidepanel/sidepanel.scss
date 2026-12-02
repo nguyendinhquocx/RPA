@@ -8,15 +8,12 @@
   flex: 1;
   min-width: 260px;
   height: 100%;
-  // 1:1 nanobrowser frame: hairline pastel sky-blue border (tailwind sky-200)
-  // with a large radius; overflow-hidden clips the inner bars into the corners
-  border: 1px solid rgb(186, 230, 253);
+  // calm frame: hairline grey border, flat white — the tinted/gradient
+  // look was retired with the calm theme (see sidepanel-theme.scss)
+  border: 1px solid #e1e3e6;
   border-radius: 16px;
   overflow: hidden;
-  // the whole panel is the tinted frame; the tab content floats on it as a
-  // rounded card. Soft gradient instead of a flat tint — mimics nanobrowser's
-  // bg.jpg without shipping an image
-  background: linear-gradient(180deg, #eaf4ff 0%, #dceafb 100%);
+  background: #fff;
 
   // desktop/browser indicator, shown at the right end of the tab bar;
   // clicking it opens the Vision settings tab
@@ -30,7 +27,7 @@
     cursor: pointer;
 
     &:hover {
-      color: #1a6ce0;
+      color: #1a1a1a;
     }
 
     svg {
@@ -51,7 +48,7 @@
     // the (tinted) tab bar into the rounded top corners
     margin: 4px 4px 0;
     background: #fff;
-    border: 1px solid #d9e5f2;
+    border: 1px solid #e8eaed;
     border-radius: 12px;
     // note: no extra padding for `.no-tab` here — the tab bar brings its own,
     // and the old 8px padding-top left a white strip above the tabs
@@ -68,28 +65,18 @@
     min-height: 28px;
     padding: 4px 12px;
     margin: 6px 4px 0;
-    border: 1px solid #d9e5f2;
+    border: 1px solid #e8eaed;
     border-radius: 8px;
 
-    // background reflects the state (see getStatusTone)
-    &.tone-idle {
-      background: #e9f3fd; // light blue: just the macro name
-      border-color: #c4ddf5;
-    }
-
-    &.tone-running {
-      background: #fffbe6; // yellow: replaying / recording
-      border-color: #ffe58f;
-    }
-
-    &.tone-success {
-      background: #f6ffed; // green: last run completed
-      border-color: #b7eb8f;
-    }
-
+    // calm: the state is carried by the STATUS TEXT (getRunStateLabel),
+    // not by pastel background fills — all tones share the white surface.
+    // sidepanel-theme.scss colors the text per tone instead.
+    &.tone-idle,
+    &.tone-running,
+    &.tone-success,
     &.tone-error {
-      background: #fff1f0; // red: last run failed
-      border-color: #ffccc7;
+      background: #fff;
+      border-color: #e8eaed;
     }
 
     // first row: status text plus (after a failed run) the Fix-with-AI chip
@@ -118,7 +105,7 @@
       flex-shrink: 0;
       font-size: 11px;
       font-weight: 600;
-      color: #5b6472;
+      color: #1a1a1a;
       white-space: nowrap;
       cursor: pointer;
       padding: 1px 8px;
@@ -135,16 +122,16 @@
       flex-shrink: 0;
       font-size: 11px;
       font-weight: 600;
-      color: #1a6ce0;
+      color: #1a1a1a;
       white-space: nowrap;
       cursor: pointer;
       padding: 1px 8px;
-      border: 1px solid #b7d3f5;
+      border: 1px solid #dadce0;
       border-radius: 999px;
       background: #fff;
 
       &:hover {
-        background: #e9f3fd;
+        background: #f1f3f4;
       }
     }
 
@@ -179,7 +166,7 @@
       cursor: pointer;
 
       &:hover {
-        color: #1a6ce0;
+        color: #1a1a1a;
       }
 
       &.error {
@@ -428,8 +415,8 @@
       width: 100%;
       padding: 3px;
       gap: 2px;
-      // a notch darker than the tinted bar so the segmented control stays visible
-      background: #dde8f4;
+      // a notch darker than the white bar so the segmented control stays visible
+      background: #f3f4f6;
       border-radius: 10px;
     }
   }

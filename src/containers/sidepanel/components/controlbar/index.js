@@ -20,7 +20,6 @@ import { getPlayer, Player } from '@/common/player'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import { range, setIn, updateIn, compose, cn } from '@/common/utils'
 import { getActiveNonExtensionTab, getActiveWebTab } from '@/common/tab_utils'
-import { goUivUrl } from '@/common/uiv_link'
 import { ensureAllUrlsPermission } from '@/common/firefox_permission'
 import { isScriptPaused, isScriptRunning, onScriptEvent, pauseScript, resumeScript, runScript, stopScript } from '@/modules/script_runner'
 import { t } from '@/i18n'
@@ -266,35 +265,6 @@ class Controls extends React.Component {
               <SettingOutlined />
             </Button>
           </div>
-          <div className='action-button-container'>
-            {this.props.mcpBridgeLabel ? (
-              // MCP bridge connected: the links row becomes the connection
-              // badge — with several browsers on one bridge (chrome#1,
-              // firefox#2, ...) this label is how the user tells THIS
-              // browser's connection apart. Highly visible on purpose.
-              <span
-                className="mcp-bridge-badge"
-                title={t('bridgeBadge.title', { label: this.props.mcpBridgeLabel })}
-                onClick={() => openSettings('ai')}
-              >
-                {t('mcp.connectedLabel', { label: this.props.mcpBridgeLabel })}
-              </span>
-            ) : (
-              <>
-                <a onClick={() => {
-                  chrome.tabs.create({url: goUivUrl("https://go.ui.vision/?help=home")})
-                }}>Ui.Vision</a>
-                {' - '}
-                <a onClick={() => {
-                  chrome.tabs.create({url: goUivUrl("https://go.ui.vision/?help=forum")})
-                }}>Forum</a>
-                {' - '}
-                <a onClick={() => {
-                  chrome.tabs.create({url: goUivUrl("https://go.ui.vision/?help=github")})
-                }}>Github</a>
-              </>
-            )}
-          </div>
         </div>
       </div>
     )
@@ -309,8 +279,7 @@ export default connect(
     status: state.status,
     config: state.config,
     ui: state.ui,
-    proxy: state.proxy,
-    mcpBridgeLabel: state.mcpBridgeLabel
+    proxy: state.proxy
   }),
   dispatch  => bindActionCreators({...actions, ...simpleActions}, dispatch)
   )(Controls)

@@ -183,7 +183,10 @@ class Sidepanel extends React.Component {
       >
         <span className="mcp-dot" />
         <span className="mcp-label">{t('mcp.connectedLabel', { label: label || 'connected' })}</span>
-        <span className="mcp-tool">{mcp ? t('mcp.activeState', { client, tool: mcp.tool }) : t('mcp.connectedState', { client })}</span>
+        {/* runtime client/tool text may ellipsis at narrow widths — it stays
+            fully readable by KEYBOARD: the span is focusable and the native
+            title (full text) shows on focus, not just on hover */}
+        <span className="mcp-tool" tabIndex={0}>{mcp ? t('mcp.activeState', { client, tool: mcp.tool }) : t('mcp.connectedState', { client })}</span>
         <Button
           size="small"
           type="primary"
@@ -347,6 +350,28 @@ class Sidepanel extends React.Component {
 
   // status line sits in the bottom zone, right above the per-tab controls;
   // while a macro runs it grows by a second line showing the latest log entry
+  // status bar sits in the bottom zone, right above the per-tab controls.
+  // Its FIRST line is the run state in words (never color-only): the six
+  // states are "Đang chạy" / "Tạm dừng" / "Đã dừng" / "Hoàn tất" / "Lỗi" /
+  // "Sẵn sàng" (idle, muted); the wait row below covers "Đang chờ Ns" vs
+  // "Timeout sau Ns" while a finder sleeps. The full detail (line counter,
+  // round counter, result log line) stays in the tooltip.
+  getRunStateLabel = ({ tone, isPlaying }) => {
+    if (this.props.player.status === C.PLAYER_STATUS.PAUSED) return t('status.paused')
+    if (isPlaying) return t('status.running')
+
+    // the latest finished-run line decides stopped-vs-result: both runners
+    // end a manual stop with a "stopped" line ("Macro was stopped manually"
+    // from the classic player, "<name> stopped: …" from scripts) — checked
+    // BEFORE the error tone so a user stop never reads as "Lỗi"
+    const lastMacroLog = this.getLatestMacroLog()
+    if (/\bstopped\b/i.test(lastMacroLog)) return t('status.stopped')
+
+    if (tone === 'error') return t('status.error')
+    if (tone === 'success') return t('status.done')
+    return t('status.ready')
+  }
+
   renderStatusBar = () => {
     if (this.getActiveTab() === 'AiChat') return null
 
@@ -363,34 +388,49 @@ class Sidepanel extends React.Component {
     // nothing is happening, and it counts down, so it has to be readable —
     // this row wraps to two lines rather than truncating the locator away
     const { scriptWait } = this.state
+    const aiRunning = !!(this.props.ui && this.props.ui.aiRunningMacro)
+    const stateLabel = this.getRunStateLabel({ tone, isPlaying })
+    // while playing, the detail line IS the interesting text (line counter,
+    // round counter) — the tooltip only adds value for finished runs
+    const tooltipText = isPlaying ? '' : this.state.fullStatusText
 
     return (
       <div className={cn('status-bar', `tone-${this.getStatusTone()}`)}>
         <div className="status-main-row">
-        <Tooltip title={this.state.fullStatusText}>
-          <span className="status-text">{this.state.shortStatus || ' '}</span>
-        </Tooltip>
-        {/* The status line is one truncated sentence, so the way to the full
-            log belongs there whatever the outcome — a successful run has a log
-            worth reading too (what it extracted, what it skipped). Fix with AI
-            only appears when there is something to fix. */}
+        {aiRunning ? (
+          <span className="ai-badge" title={t('status.macroAiTitle')}>{t('status.aiBadge')}</span>
+        ) : null}
+        {tooltipText ? (
+          <Tooltip title={tooltipText}>
+            <span className="status-text">{stateLabel}</span>
+          </Tooltip>
+        ) : (
+          <span className="status-text">{stateLabel}</span>
+        )}
+        {/* The status line is one short state word, so the way to the full
+            log belongs there whatever the outcome — a successful run has a
+            log worth reading too (what it extracted, what it skipped). Fix
+            with AI only appears when there is something to fix. Semantic
+            buttons: keyboard operable, named for screen readers. */}
         {!isPlaying ? (
-          <span
+          <button
+            type="button"
             className="open-log"
             title={t('status.showLogTitle')}
             onClick={this.onClickOpenLog}
           >
             {t('status.openLog')}
-          </span>
+          </button>
         ) : null}
         {tone === 'error' && !isPlaying ? (
-          <span
+          <button
+            type="button"
             className="fix-with-ai"
             title={t('status.fixWithAiTitle')}
             onClick={this.onClickFixWithAI}
           >
             {t('status.fixWithAi')}
-          </span>
+          </button>
         ) : null}
         </div>
         {scriptWait ? (
@@ -411,7 +451,8 @@ class Sidepanel extends React.Component {
           </Tooltip>
         ) : lastLogText ? (
           <Tooltip title={lastLogText}>
-            <span
+            <button
+              type="button"
               className={cn('status-last-log', {
                 error: lastLog.type === 'error',
                 warning: lastLog.type === 'warning'
@@ -429,7 +470,7 @@ class Sidepanel extends React.Component {
               }}
             >
               {renderLogType(lastLog)} {lastLogText}
-            </span>
+            </button>
           </Tooltip>
         ) : null}
       </div>
@@ -642,12 +683,12 @@ class Sidepanel extends React.Component {
           if (scriptRun && status !== C.APP_STATUS.RECORDER) {
             this._lastMacroLog = null // after the run, re-read the fresh result line
             const scriptLine = this.props.ui && this.props.ui.scriptLine
-            return scriptLine ? `Line ${scriptLine}` : 'Running'
+            return scriptLine ? t('status.line', { line: scriptLine }) : t('status.running')
           }
 
           switch (status) {
             case C.APP_STATUS.RECORDER:
-              return 'Recording'
+              return t('status.recording')
             case C.APP_STATUS.PLAYER: {
               this._lastMacroLog = null
               switch (player.status) {
@@ -670,10 +711,10 @@ class Sidepanel extends React.Component {
                   // "Round x/y" only when it's an actual loop replay ("Play in
                   // loop.." on a macro or folder) — a plain play has loops = 1
                   const parts = scriptRun
-                    ? [scriptLine ? `Line ${scriptLine}` : 'Running']
+                    ? [scriptLine ? t('status.line', { line: scriptLine }) : t('status.running')]
                     : [
-                        `Line ${nextCommandIndex + 1}`,
-                        ...(loops > 1 ? [`Round ${currentLoop}/${loops}`] : [])
+                        t('status.line', { line: nextCommandIndex + 1 }),
+                        ...(loops > 1 ? [t('status.round', { current: currentLoop, total: loops })] : [])
                       ]
 
                   if (timeoutStatus && timeoutStatus.type && timeoutStatus.total) {
@@ -685,7 +726,7 @@ class Sidepanel extends React.Component {
                 }
 
                 case C.PLAYER_STATUS.PAUSED:
-                  return 'Player paused'
+                  return t('status.paused')
 
                 default:
                   return ''
@@ -781,16 +822,20 @@ class Sidepanel extends React.Component {
     const { ui, config } = this.props
     const doShowDesktopIcon =
       (isCVTypeForDesktop(config.cvScope) && ui.shouldEnableDesktopAutomation !== false) || ui.shouldEnableDesktopAutomation === true
-    // clicking the mode icon jumps to the Vision settings tab, where the
-    // browser/desktop automation scope is configured
+    // clicking the mode indicator jumps to the Vision settings tab, where the
+    // browser/desktop automation scope is configured. A semantic button with
+    // a name + title — not a bare decorative icon.
+    const title = doShowDesktopIcon ? t('vision.titleDesktop') : t('vision.titleBrowser')
     return (
-      <div
+      <button
+        type="button"
         className="vision-type"
-        title={doShowDesktopIcon ? t('vision.titleDesktop') : t('vision.titleBrowser')}
+        title={title}
+        aria-label={title}
         onClick={() => openSettings('vision')}
       >
         {doShowDesktopIcon ? <ComputerSvg /> : <BrowserSvg />}
-      </div>
+      </button>
     )
   }
 
@@ -824,11 +869,12 @@ class Sidepanel extends React.Component {
               },
               {
                 key: 'Macro',
-                // sparkle while the AI chat agent drives a run — tells the
-                // user why the tab switched and the macro plays "by itself"
+                // the AI badge lives in the status bar while the agent drives
+                // a run; on the tab it reads as "Macro · AI" so the user sees
+                // why the tab switched and the macro plays "by itself"
                 label: this.props.ui.aiRunningMacro ? (
                   <Tooltip title={t('status.macroAiTitle')}>
-                    <span>{t('tabs.macro')}</span>
+                    <span>{t('tabs.macro')} · {t('status.aiBadge')}</span>
                   </Tooltip>
                 ) : (
                   t('tabs.macro')

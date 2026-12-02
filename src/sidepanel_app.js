@@ -15,6 +15,9 @@ import { isNoDisplay, isOcrInDesktopMode } from './recomputed'
 import { FocusArea } from './reducers/state'
 import { Actions } from '@/actions/simple_actions'
 import { store } from '@/redux'
+// calm theme override — must come AFTER the sidepanel styles above so the
+// neutral (white/black/grey) rules win over the legacy colored ones
+import './sidepanel-theme.scss'
 
 class SidepanelApp extends Component {
   hideBackupAlert = () => {

@@ -1,0 +1,260 @@
+// RPA calm theme override — loaded LAST (see sidepanel_app.js import order)
+// so it wins over app.scss, antd-override.scss and sidepanel.scss.
+//
+// Direction (owner-approved): white background, near-black text (#1a1a1a),
+// light grey surfaces. No purple/lavender, no blue gradient, no pastel
+// status fills. Operational state is carried by TEXT (status bar words,
+// banner states), color only supports it. Dark theme is untouched — rules
+// that could leak into html[data-theme='dark'] are re-pinned explicitly.
+//
+// Antd token counterpart lives in sidePanelTheme (src/index.js).
+
+.sidepanel {
+  // --- antd bits the panel uses -------------------------------------------
+  // Tabs: the segmented pill row becomes grey-on-white with a thin black
+  // underline for the active tab. The overflow "more" control is VISIBLE
+  // (it used to be display:none, which hid tabs with no way to reach them
+  // at narrow widths).
+  .ant-tabs > .ant-tabs-nav .ant-tabs-nav-list {
+    background: #f3f4f6;
+  }
+
+  .ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+    border-radius: 6px;
+
+    .ant-tabs-tab-btn {
+      color: #5f6368;
+    }
+
+    &:hover .ant-tabs-tab-btn {
+      color: #1a1a1a;
+    }
+
+    &.ant-tabs-tab-active {
+      background: #e8eaed;
+      box-shadow: none;
+
+      .ant-tabs-tab-btn {
+        color: #1a1a1a;
+        font-weight: 700;
+      }
+    }
+
+    // thin black underline on the active tab — state that survives color
+    // blindness (shape, not hue)
+    &.ant-tabs-tab-active::after {
+      content: '';
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 0;
+      height: 2px;
+      background: #1a1a1a;
+      border-radius: 1px;
+    }
+  }
+
+  .ant-tabs-nav-more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    color: #5f6368;
+
+    &:hover {
+      color: #1a1a1a;
+      background: #e8eaed;
+      border-radius: 6px;
+    }
+  }
+
+  .ant-tabs .ant-tabs-ink-bar {
+    display: none;
+  }
+
+  // keyboard focus: thin BLACK ring with an offset — visible on white and on
+  // grey surfaces alike (not color-only: it is a ring, a shape boundary)
+  :focus-visible {
+    outline: 2px solid #1a1a1a;
+    outline-offset: 1px;
+    border-radius: 2px;
+  }
+
+  // --- MCP control banner --------------------------------------------------
+  // connected: quiet grey strip, dark text. active (a tool call is running):
+  // black strip, white text — the one loud surface in the calm panel, and
+  // the "Dừng MCP" button stays black-on-white on BOTH states with a boundary
+  // so it never merges into the banner behind it.
+  .mcp-control-banner {
+    background: #f7f8f9;
+    color: #1a1a1a;
+    border-bottom: 1px solid #e5e7eb;
+
+    .mcp-dot {
+      background: #5f6368;
+    }
+
+    .mcp-tool {
+      opacity: 1;
+      cursor: default;
+    }
+
+    &.active {
+      background: #1a1a1a;
+      color: #fff;
+      border-bottom-color: #1a1a1a;
+
+      .mcp-dot {
+        background: #fff;
+        animation: mcp-pulse 1.2s ease-in-out infinite;
+      }
+
+      .mcp-tool {
+        color: #e8eaed;
+      }
+
+      .mcp-stop.ant-btn {
+        box-shadow: 0 0 0 1px #fff; // boundary on the black strip
+      }
+    }
+
+    .mcp-stop.ant-btn {
+      background: #1a1a1a;
+      color: #fff;
+      border: 1px solid #1a1a1a;
+      box-shadow: none;
+
+      &:hover {
+        background: #333;
+        color: #fff;
+      }
+    }
+  }
+
+  // --- status bar: text first, calm surface --------------------------------
+  .status-bar {
+    background: #fff;
+    border-color: #e5e7eb;
+
+    // open-log / fix-with-ai / status-last-log are semantic <button>s now —
+    // strip the UA chrome so the pill styles from sidepanel.scss apply
+    button.open-log,
+    button.fix-with-ai,
+    button.status-last-log {
+      font: inherit;
+      font-size: 11px;
+      background: #fff;
+      text-align: center;
+    }
+
+    &.tone-running .status-text {
+      color: #1a1a1a;
+      font-weight: 700;
+    }
+
+    &.tone-success .status-text {
+      color: #1a1a1a;
+    }
+
+    &.tone-error .status-text {
+      color: #b3261e; // red reserved for errors only, as text
+      font-weight: 700;
+    }
+
+    &.tone-idle .status-text {
+      color: #9aa0a6; // muted "Sẵn sàng"
+    }
+
+    .open-log {
+      color: #1a1a1a;
+      border-color: #dadce0;
+
+      &:hover {
+        background: #f1f3f4;
+      }
+    }
+
+    .fix-with-ai {
+      color: #1a1a1a;
+      border-color: #dadce0;
+      font-weight: 700;
+
+      &:hover {
+        background: #f1f3f4;
+      }
+    }
+
+    .status-last-log:hover {
+      color: #1a1a1a;
+    }
+
+    // AI badge while the agent drives a run — text, not sparkle
+    .ai-badge {
+      flex: none;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      padding: 3px 6px;
+      border-radius: 4px;
+      background: #1a1a1a;
+      color: #fff;
+      letter-spacing: 0.5px;
+    }
+  }
+
+  // --- mode indicator (browser/desktop) is a real button --------------------
+  .vision-type {
+    background: none;
+    border: none;
+    padding: 0;
+    width: 15px;
+    height: 15px;
+    color: #5f6368;
+
+    &:hover {
+      color: #1a1a1a;
+    }
+
+    &:focus-visible {
+      outline: 2px solid #1a1a1a;
+      outline-offset: 2px;
+      border-radius: 2px;
+    }
+  }
+}
+
+// --- portal surfaces (antd renders these to document.body, OUTSIDE the
+// .sidepanel element — they must not be nested under it) ---------------------
+// post-it hint → calm white card
+.interface-hint-popover {
+  --antd-arrow-background-color: #ffffff;
+
+  .ant-popover-inner {
+    background: #fff;
+    border: 1px solid #dadce0;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  }
+
+  .ant-popover-inner-content {
+    color: #1a1a1a;
+  }
+}
+
+// macro upgrade notice: grey reassure box instead of blue
+.macro-setup-dialog .macro-setup-reassure {
+  background: #f6f7f8;
+  border-color: #e5e7eb;
+}
+
+html[data-theme='dark'] .macro-setup-dialog .macro-setup-reassure {
+  // dark theme keeps its own values — the light grey must not leak there
+  background: #1d2733;
+  border-color: #2b425e;
+  color: #cbd5e1;
+}
+
+// context menu hover: grey (overrides the blue #ecf6fd in sidepanel.scss —
+// both top-level, same specificity, later file wins)
+.context-menu .ant-menu .ant-menu-item:hover {
+  background: #f1f3f4;
+}
