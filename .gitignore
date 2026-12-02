@@ -20,3 +20,6 @@ TODO.md
 ### exclude other tesseract language files except eng
 extension/lib/tesseract/lang/*
 !extension/lib/tesseract/lang/eng.traineddata.gz
+
+# proprietary XModules installer - local only, never redistribute
+vendor/

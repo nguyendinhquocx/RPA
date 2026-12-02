@@ -122,7 +122,12 @@ module.exports = {
     extensions: ['.tsx', '.ts', '.js', '.json'],
     alias: {
       '@': path.join(__dirname, 'src'),
-      '$': __dirname
+      '$': __dirname,
+      // OSS snapshot fix: service.ts imports '@macro-agent-prompt'. Upstream
+      // resolves it to prompt_full.PRIVATE.ts (not in the public repo) on
+      // internal builds; public/store builds use prompt_basic.ts. Pin the
+      // public resolution here.
+      '@macro-agent-prompt': path.join(__dirname, 'src/services/ai/macro_agent/prompt_basic.ts')
     },
     fallback: {
       buffer: require.resolve('buffer'),
