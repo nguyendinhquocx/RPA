@@ -216,7 +216,7 @@ class EditForm extends React.Component {
     // easy to hit by accident, and it discards everything — always confirm
     Modal.confirm({
       title: t('editForm.discardTitle'),
-      content: t('macro.discardBody', { name: this.getTestCaseName() }),
+      content: t('macro.discardBody', { name: this.getDisplayTestCaseName() }),
       okText: t('editForm.discardOk'),
       okButtonProps: { danger: true },
       cancelText: t('editForm.keepEditing'),
@@ -242,6 +242,11 @@ class EditForm extends React.Component {
   getTestCaseName = () => {
     const { src } = this.props.editing.meta
     return src && src.name && src.name.length ? src.name : 'Untitled'
+  }
+
+  getDisplayTestCaseName = () => {
+    const { src } = this.props.editing.meta
+    return src && src.name && src.name.length ? src.name : t('status.untitled')
   }
 
   playLine = (commandIndex, extraOptions = {}) => {

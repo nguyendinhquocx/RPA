@@ -45,7 +45,9 @@ class MacroHeader extends React.Component {
     // content never counts as "unsaved" (hasUnsavedMacro needs a src), so
     // the gated save() would silently do nothing here.
     if (!src || !src.id) {
-      getSaveTestCase().saveAs(this.getName())
+      // Keep the engine/default filename stable; only the rendered empty
+      // label is localized. User macro names and persisted data stay intact.
+      getSaveTestCase().saveAs(src && src.name ? src.name : 'Untitled')
       return
     }
 

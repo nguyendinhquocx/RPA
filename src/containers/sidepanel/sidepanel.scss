@@ -676,11 +676,12 @@ html[data-theme='dark'] .sidepanel {
   padding: 3px 8px 3px 10px;
   font-size: 12px;
   font-weight: 500;
-  color: #fff;
-  background: #7a6fd0; // quieter while idle ...
+  color: #1a1a1a;
+  background: #f7f8f9; // neutral connected state
 
   &.active {
-    background: #5b4bc4; // ... full colour while Claude is acting
+    color: #fff;
+    background: #1a1a1a; // clear active state, label is still text
 
     .mcp-dot {
       animation: mcp-pulse 1.2s ease-in-out infinite;
@@ -691,8 +692,12 @@ html[data-theme='dark'] .sidepanel {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #8aff5e;
+    background: #5f6368;
     flex: none;
+  }
+
+  &.active .mcp-dot {
+    background: #fff;
   }
 
   .mcp-label {
@@ -702,14 +707,20 @@ html[data-theme='dark'] .sidepanel {
   }
 
   .mcp-tool {
-    margin-left: auto;
+    flex: 1 1 auto;
+    width: 0;
     min-width: 0;
+    margin-left: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: monospace;
     font-weight: 400;
-    opacity: 0.85;
+    opacity: 1;
+  }
+
+  &.active .mcp-tool {
+    color: #e8eaed;
   }
 
   // the emergency stop: always reachable, never truncated away

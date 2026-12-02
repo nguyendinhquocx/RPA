@@ -540,6 +540,11 @@ class ScriptView extends React.Component {
     return src && src.name && src.name.length ? src.name : 'Untitled'
   }
 
+  getDisplayMacroName () {
+    const src = this.getSrc()
+    return src && src.name && src.name.length ? src.name : t('status.untitled')
+  }
+
   // the open macro's script from redux, or null when the open macro is a
   // table macro (or nothing is loaded yet)
   getReduxScript () {
@@ -857,7 +862,7 @@ class ScriptView extends React.Component {
     // easy to hit by accident, and it discards everything — always confirm
     Modal.confirm({
       title: t('scriptView.discardTitle'),
-      content: t('macro.discardBody', { name: this.getMacroName() }),
+      content: t('macro.discardBody', { name: this.getDisplayMacroName() }),
       okText: t('scriptView.discardOk'),
       okButtonProps: { danger: true },
       cancelText: t('scriptView.keepEditing'),

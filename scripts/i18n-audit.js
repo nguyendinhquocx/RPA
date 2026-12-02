@@ -322,8 +322,8 @@ function loadWhitelist () {
   if (!fs.existsSync(WHITELIST_PATH)) return []
   const list = JSON.parse(fs.readFileSync(WHITELIST_PATH, 'utf8'))
   for (const entry of list) {
-    if (!entry.file || !entry.string || !entry.reason) {
-      throw new Error('whitelist entries need { file, string, reason }: ' + JSON.stringify(entry))
+    if (!entry.file || !Number.isInteger(entry.line) || entry.line < 1 || !entry.string || !entry.reason) {
+      throw new Error('whitelist entries need { file, line, string, reason }: ' + JSON.stringify(entry))
     }
   }
   return list
@@ -331,7 +331,11 @@ function loadWhitelist () {
 
 function applyWhitelist (findings, whitelist) {
   return findings.filter((f) => {
-    return !whitelist.some((w) => f.file.endsWith(w.file.replace(/^\//, '')) && (f.text.includes(w.string) || w.string.includes(f.text)))
+    // A whitelist exception is pinned to one exact finding location and
+    // literal. Substring/file-wide exemptions can accidentally hide new UI.
+    return !whitelist.some((w) =>
+      f.file === w.file && f.line === w.line && f.text === w.string && (!w.kind || f.kind === w.kind)
+    )
   })
 }
 
@@ -356,9 +360,11 @@ function selfTest () {
   const f1 = scanSource('<div className="x"><Button>Save changes</Button></div>', 'fixture.jsx')
   expect('untranslated JSX text must be flagged', f1.some((f) => f.kind === 'jsx-text' && f.text === 'Save changes'))
 
-  // 2. The same literal behind a whitelist entry MUST pass.
-  const wl = [{ file: 'fixture.jsx', string: 'Save changes', reason: 'self-test' }]
-  expect('whitelisted literal must pass', applyWhitelist(f1, wl).length === 0)
+  // 2. Exact file+line+literal whitelist should pass only that occurrence.
+  const f1TwoLines = scanSource('<><Button>Save changes</Button>\n<Button>Save changes</Button></>', 'fixture.jsx')
+  const wl = [{ file: 'fixture.jsx', line: f1TwoLines[0].line, string: 'Save changes', reason: 'self-test', kind: 'jsx-text' }]
+  expect('whitelisted literal at exact location must pass', applyWhitelist(f1TwoLines, wl).length === 1)
+  expect('whitelist must not hide the same literal at another line', applyWhitelist(f1TwoLines, wl)[0].line === f1TwoLines[1].line)
 
   // 3. Toast + prompt-config + template literal MUST be caught.
   const f3 = scanSource(

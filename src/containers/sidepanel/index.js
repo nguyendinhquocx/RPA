@@ -171,6 +171,9 @@ class Sidepanel extends React.Component {
     const label = this.props.mcpBridgeLabel
     if (!mcp && !label) return null
     const client = (mcp && mcp.client) || this.props.mcpBridgeClient || 'MCP client'
+    const toolText = mcp
+      ? t('mcp.activeState', { client, tool: mcp.tool })
+      : t('mcp.connectedState', { client })
 
     return (
       <div
@@ -183,10 +186,12 @@ class Sidepanel extends React.Component {
       >
         <span className="mcp-dot" />
         <span className="mcp-label">{t('mcp.connectedLabel', { label: label || 'connected' })}</span>
-        {/* runtime client/tool text may ellipsis at narrow widths — it stays
-            fully readable by KEYBOARD: the span is focusable and the native
-            title (full text) shows on focus, not just on hover */}
-        <span className="mcp-tool" tabIndex={0}>{mcp ? t('mcp.activeState', { client, tool: mcp.tool }) : t('mcp.connectedState', { client })}</span>
+        {/* Runtime client/tool text may ellipsis at narrow widths. Keyboard
+            focus opens an actual Tooltip (not just a hover/native title), and
+            aria-label exposes the complete text to screen readers. */}
+        <Tooltip title={toolText} trigger={['hover', 'focus']}>
+          <span className="mcp-tool" tabIndex={0} aria-label={toolText}>{toolText}</span>
+        </Tooltip>
         <Button
           size="small"
           type="primary"
@@ -358,6 +363,7 @@ class Sidepanel extends React.Component {
   // round counter, result log line) stays in the tooltip.
   getRunStateLabel = ({ tone, isPlaying }) => {
     if (this.props.player.status === C.PLAYER_STATUS.PAUSED) return t('status.paused')
+    if (this.props.status === C.APP_STATUS.RECORDER) return t('status.recording')
     if (isPlaying) return t('status.running')
 
     // the latest finished-run line decides stopped-vs-result: both runners
