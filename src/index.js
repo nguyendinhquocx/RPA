@@ -8,6 +8,7 @@ import ReactDOM from 'react-dom'
 import { HashRouter } from 'react-router-dom'
 import { ConfigProvider, message } from 'antd'
 import en_US from "antd/lib/locale/en_US"
+import vi_VN from "antd/lib/locale/vi_VN"
 import HTML5Backend from 'react-dnd-html5-backend'
 import { DndProvider } from 'react-dnd'
 import FuzzySet from 'fuzzyset.js'
@@ -152,7 +153,9 @@ const sidePanelTheme = {
 
 const render = () => root.render(
   <DndProvider backend={HTML5Backend}>
-    <ConfigProvider locale={en_US} theme={isSidePanelWindow() ? sidePanelTheme : undefined}>
+    {/* Panel speaks Vietnamese (antd vi_VN + src/i18n dict, default vi — no
+        language toggle this release); the IDE window keeps en_US as before. */}
+    <ConfigProvider locale={isSidePanelWindow() ? vi_VN : en_US} theme={isSidePanelWindow() ? sidePanelTheme : undefined}>
       <Provider store={store}>
         <HashRouter>
           { isSidePanelWindow() ? <SidepanelApp/> : <App /> }
