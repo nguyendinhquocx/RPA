@@ -331,7 +331,10 @@ class Files extends React.Component {
     return (
       <div className="sidebar-macros">
         {filteredMacroFileNodeData.length === 0 ? (
-          <div className="no-data">{t('files.noMatch')}</div>
+          <div className="no-data">
+            <p>{t('files.noMatch')}</p>
+            <p className="no-data-hint">{t('files.noMatchHint')}</p>
+          </div>
         ) : null}
         <FileTree
           nodes={filteredMacroFileNodeData}

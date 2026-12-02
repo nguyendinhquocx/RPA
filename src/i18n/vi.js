@@ -100,6 +100,7 @@ export default {
     emptyText: 'Mô tả việc bạn muốn trong AI Chat — AI sẽ tạo macro và lưu vào đây.',
     emptyOpenChat: 'Mở AI Chat',
     noMatch: 'Không tìm thấy macro nào.',
+    noMatchHint: 'Thử từ khoá khác hoặc xoá ô tìm kiếm.',
     reloadTitle: 'Nạp lại cây macro từ ổ cứng',
     reloaded: 'Đã nạp lại từ ổ cứng',
     macroList: 'Danh sách macro',

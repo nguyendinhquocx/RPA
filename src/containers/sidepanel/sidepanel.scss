@@ -199,7 +199,16 @@
     margin-top: 20px;
     text-align: center;
     font-size: 14px;
-    color: #aaa;
+    color: #5f6368;
+
+    p {
+      margin: 0 0 4px;
+    }
+
+    .no-data-hint {
+      color: #5f6368;
+      font-size: 12px;
+    }
   }
 
   // empty-state call-to-action (empty Files tree / no macro loaded):
