@@ -38,6 +38,11 @@ export default {
     title: 'Một MCP client đang kết nối với trình duyệt này qua cầu nối MCP với nhãn "${label}" — quản lý trong Cài đặt > AI'
   },
 
+  vision: {
+    titleDesktop: 'Chế độ tự động hoá desktop — bấm để mở cài đặt Vision',
+    titleBrowser: 'Chế độ tự động hoá trình duyệt — bấm để mở cài đặt Vision'
+  },
+
   status: {
     ready: 'Sẵn sàng',
     running: 'Đang chạy',
@@ -54,7 +59,7 @@ export default {
     waitTitleTimeout: '${label} — hết giờ sau ${seconds}s',
     showLogTitle: 'Xem log đầy đủ (Dữ liệu > Log)',
     openLog: 'Log',
-    fixWithAi: 'Sửa bằng AI ✨',
+    fixWithAi: 'Sửa bằng AI',
     fixWithAiTitle: 'Mở AI Chat kèm lỗi này — AI sẽ sửa macro',
     line: 'Dòng ${line}',
     round: 'Vòng ${current}/${total}',
@@ -93,7 +98,7 @@ export default {
     loadingMacros: 'Đang tải macro...',
     emptyTitle: 'Chưa có macro nào',
     emptyText: 'Mô tả việc bạn muốn trong AI Chat — AI sẽ tạo macro và lưu vào đây.',
-    emptyOpenChat: 'Mở AI Chat ✨',
+    emptyOpenChat: 'Mở AI Chat',
     noMatch: 'Không tìm thấy macro nào.',
     reloadTitle: 'Nạp lại cây macro từ ổ cứng',
     reloaded: 'Đã nạp lại từ ổ cứng',
@@ -194,13 +199,15 @@ export default {
     ocrDisabled: 'Tính năng OCR bị tắt. Bật trong',
     ocrSettings: 'Cài đặt OCR',
     sub: '(Phụ: ${name})',
-    lineAt: 'Dòng ${line}'
+    lineAt: 'Dòng ${line}',
+    localNoCloudAria: 'Không dùng cloud AI/OCR',
+    localNoCloudTitle: 'Chạy 100% local — không dùng cloud AI hay OCR'
   },
 
   macro: {
     emptyTitle: 'Chưa mở macro nào',
     emptyText: 'Mô tả việc bạn muốn trong AI Chat — AI sẽ tạo macro, chạy thử và sửa đến khi chạy được.',
-    emptyOpenChat: 'Mở AI Chat ✨',
+    emptyOpenChat: 'Mở AI Chat',
     emptyAlt: '…hoặc chọn một macro có sẵn trong tab Tệp',
     unsavedDot: 'Thay đổi chưa lưu',
     clickToRename: '${name} — bấm để đổi tên',
@@ -229,7 +236,17 @@ export default {
     recTitleScript: 'Ghi — thao tác trên trình duyệt được thêm vào script dưới dạng dòng uiv.*',
     recStop: 'Dừng ghi',
     newMacro: '+ Macro',
-    newMacroTitle: 'Tạo macro mới'
+    newMacroTitle: 'Tạo macro mới',
+    recBrowserOnly: 'Ghi chỉ khả dụng cho tự động hoá trình duyệt. Macro desktop automation được tạo bằng cách thêm XClick và các lệnh visual từng bước.',
+    webRecordingOnly: 'Ghi web chỉ chạy trên trang trình duyệt thường. Với trang khác, hãy dùng desktop automation.',
+    executeCmd: 'Chạy lệnh này',
+    playFromHere: 'Chạy từ đây và giữ biến',
+    playToHere: 'Chạy đến đây',
+    jumpToSource: 'Nhảy tới source',
+    logsAndVariables: 'Log & Biến',
+    tabLogs: 'Log',
+    tabVariables: 'Biến',
+    filterLogs: 'Lọc log'
   },
 
   editForm: {
@@ -242,6 +259,16 @@ export default {
     placeholderValue: 'value',
     placeholderDescription: 'mô tả',
     docsTitle: 'Tài liệu cho lệnh này',
+    docsLink: 'Tài liệu',
+    toggleComment: 'Bật/tắt chú thích',
+    selectCommandHint: 'Chọn một lệnh trong bảng phía trên, hoặc bấm "+ Thêm".',
+    editLine: 'Sửa dòng ${line}',
+    title: 'Trình sửa lệnh',
+    addCommand: 'Thêm lệnh',
+    add: 'Thêm',
+    duplicateCmdTitle: 'Nhân bản lệnh đang chọn',
+    duplicate: 'Nhân bản',
+    altTargetImage: 'ảnh target',
     selectElement: 'Chọn phần tử',
     selectImage: 'Chọn ảnh',
     selectImageVision: '👁Chọn ảnh',
@@ -254,7 +281,10 @@ export default {
     keepEditing: 'Tiếp tục sửa',
     unsaved: 'Thay đổi chưa lưu',
     save: 'Lưu',
-    discard: 'Huỷ thay đổi'
+    cancel: 'Huỷ',
+    discard: 'Huỷ thay đổi',
+    collapse: 'Thu gọn',
+    expand: 'Mở rộng'
   },
 
   scriptView: {
@@ -284,6 +314,10 @@ export default {
     clipboardReadBlocked: 'Đọc clipboard bị chặn — hãy dùng Ctrl+V',
     clipboardReadUnavailable: 'Clipboard không khả dụng — hãy dùng Ctrl+V',
     nothingToRun: 'Không có gì để chạy trên dòng này',
+    findValueNeeded: 'Tìm: cần giá trị',
+    findValueBody: 'Target trên dòng này là biến \'${name}\', editor không tự suy ra giá trị. Nhập giá trị để thử:',
+    findError: 'Tìm: ${error}',
+    imageAlt: 'ảnh',
     cursorOnFinderLine: 'Đặt con trỏ vào dòng có lệnh tìm kiếm — một finder uiv hoặc click/move, hoặc bao ngoài nó, với chuỗi literal (\'...\') làm target',
     testingAiFind: 'Đang thử uiv.ai.find — một lần gọi model thật…',
     findScreenMatches: 'Tìm: ${count} khớp trên MÀN HÌNH — xem trên ảnh chụp màn hình',
@@ -330,7 +364,11 @@ export default {
     providerFooter: 'Dù chọn cách nào, macro tạo ra đều chạy 100% local trong extension trình duyệt này.',
     closePreview: 'Đóng xem trước',
     welcomeReady: 'Tuyệt — bạn đã sẵn sàng! Mình nên tạo macro nào?',
+    welcomeReady1: 'Tuyệt — bạn đã sẵn sàng!',
+    welcomeReady2: 'Mình nên tạo macro nào?',
     welcomeIntro: 'Nói cho AI biết bạn muốn tự động hoá gì. Nó sẽ tạo macro trong trình sửa, chạy thử và sửa đến khi chạy được. Thử một ví dụ:',
+    ocrAvailable: 'Local OCR đã khả dụng. Tin nhắn kế tiếp của bạn sẽ dùng năng lực mới.',
+    ocrUnavailable: 'Local OCR vẫn chưa khả dụng. Kiểm tra cài đặt và kết nối XModule trong Desktop Automation settings.',
     keyHint: 'Thiết lập một lần: thêm API key cho ${provider} trước —',
     openAiSettings: 'mở cài đặt AI',
     openAiSettingsLink: 'Mở cài đặt AI',
@@ -383,8 +421,11 @@ export default {
 
   macroSetup: {
     title: 'Macro của bạn vẫn nguyên ở đây',
-    body1: 'Ui.Vision giờ có thêm định dạng macro thứ hai: <strong>JS script</strong> — JavaScript thật, với vòng lặp, điều kiện và xử lý lỗi viết theo cách thông thường. Đây là định dạng khuyến nghị cho macro mới, và là định dạng AI viết.',
-    body2: 'Macro hiện có của bạn vẫn chạy và replay đúng như trước. Không có gì bị chuyển đổi, không có gì bị xoá, và mọi macro vẫn nằm trong danh sách. Lõi engine không đổi — chỉ được cải tiến.'
+    body1a: 'Ui.Vision giờ có thêm định dạng macro thứ hai: ',
+    body1b: 'JS script',
+    body1c: ' — JavaScript thật, với vòng lặp, điều kiện và xử lý lỗi viết theo cách thông thường. Đây là định dạng khuyến nghị cho macro mới, và là định dạng AI viết.',
+    body2a: 'Macro hiện có của bạn vẫn chạy và replay đúng như trước.',
+    body2b: ' Không có gì bị chuyển đổi, không có gì bị xoá, và mọi macro vẫn nằm trong danh sách. Lõi engine không đổi — chỉ được cải tiến.'
   },
 
   simpleActions: {

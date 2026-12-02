@@ -5,6 +5,7 @@ import { connect } from 'react-redux'
 import { bindActionCreators } from 'redux'
 
 import * as actions from '@/actions'
+import { t } from '@/i18n'
 import LogList from '../logs/log_list'
 import VariablesTable from './variables_table'
 
@@ -55,19 +56,19 @@ class RunPanel extends React.Component {
           }}
           style={{ width: '76px' }}
           popupMatchSelectWidth={false}
-          title="Filter logs"
+          title={t('macro.filterLogs')}
         >
-          <Select.Option value='All'>All</Select.Option>
-          <Select.Option value='Echo'>Echo</Select.Option>
-          <Select.Option value='Echo_And_Status'>Echo &amp; Status</Select.Option>
-          <Select.Option value='Error'>Error &amp; Reports</Select.Option>
-          <Select.Option value='None'>No log</Select.Option>
+          <Select.Option value='All'>{t('data.filterAll')}</Select.Option>
+          <Select.Option value='Echo'>{t('data.filterEcho')}</Select.Option>
+          <Select.Option value='Echo_And_Status'>{t('data.filterEchoStatus')}</Select.Option>
+          <Select.Option value='Error'>{t('data.filterError')}</Select.Option>
+          <Select.Option value='None'>{t('data.filterNone')}</Select.Option>
         </Select>
         <Button
           size="small"
           type="text"
           icon={<DeleteOutlined />}
-          title="Clear log"
+          title={t('data.clearLog')}
           onClick={() => this.props.clearLogs()}
         />
       </span>
@@ -80,11 +81,11 @@ class RunPanel extends React.Component {
     return (
       <div className="sidepanel-run-panel">
         <div className="run-panel-header" onClick={this.toggle}>
-          <span className="run-panel-title">{this.showVariables() ? <React.Fragment>Logs &amp; Variables</React.Fragment> : 'Logs'}</span>
+          <span className="run-panel-title">{this.showVariables() ? <React.Fragment>{t('macro.logsAndVariables')}</React.Fragment> : t('data.logs')}</span>
           <Button
             size="small"
             type="text"
-            title={open ? 'Collapse' : 'Expand'}
+            title={open ? t('scriptView.collapse') : t('scriptView.expand')}
             icon={open ? <DownOutlined /> : <UpOutlined />}
             onClick={(e) => { e.stopPropagation(); this.toggle() }}
           />
@@ -101,12 +102,12 @@ class RunPanel extends React.Component {
                 items={[
                   {
                     key: 'Logs',
-                    label: 'Logs',
+                    label: t('macro.tabLogs'),
                     children: <LogList />
                   },
                   {
                     key: 'Variables',
-                    label: 'Variables',
+                    label: t('macro.tabVariables'),
                     children: <VariablesTable />
                   }
                 ]}

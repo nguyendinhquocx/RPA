@@ -21,6 +21,7 @@ import { isScriptRunning, onScriptEvent } from '../../modules/script_runner'
 import { initMcpBridge, emergencyStopMcp } from '@/services/mcp_bridge'
 import { initDesktopAppPanelLink } from '@/services/desktop_app/panel_link'
 import { renderLogType } from '@/common/macro_log'
+import { t } from '@/i18n'
 import Controlbar from './components/controlbar'
 import MacroSetupDialog from './components/macro_setup_dialog'
 import DaSetupDialog from '@/components/da_setup_dialog'
@@ -176,22 +177,23 @@ class Sidepanel extends React.Component {
         className={cn('mcp-control-banner', { active: !!mcp })}
         title={
           mcp
-            ? `${client} is executing "${mcp.tool}" through the MCP bridge. STOP halts the macro and switches the bridge off.`
-            : `${client} is connected to this browser via the MCP bridge as "${label}" and can start a tool call at any time. STOP switches the bridge off; manage it in Settings > AI.`
+            ? t('mcp.titleActive', { client, tool: mcp.tool })
+            : t('mcp.titleConnected', { client, label })
         }
       >
         <span className="mcp-dot" />
-        <span className="mcp-label">MCP: {label || 'connected'}</span>
-        <span className="mcp-tool">{mcp ? `${client}: ${mcp.tool}` : `${client} connected`}</span>
+        <span className="mcp-label">{t('mcp.connectedLabel', { label: label || 'connected' })}</span>
+        <span className="mcp-tool">{mcp ? t('mcp.activeState', { client, tool: mcp.tool }) : t('mcp.connectedState', { client })}</span>
         <Button
           size="small"
           type="primary"
           danger
           className="mcp-stop"
-          title="Emergency stop: stops the running macro and switches the MCP bridge off (re-enable it in Settings > AI)"
+          title={t('mcp.stopTitle')}
+          aria-label={t('mcp.stopTitle')}
           onClick={emergencyStopMcp}
         >
-          STOP
+          {t('mcp.stop')}
         </Button>
       </div>
     )
@@ -203,13 +205,13 @@ class Sidepanel extends React.Component {
     return (
       <div className="ide-open-overlay">
         <div className="ide-open-overlay-card">
-          <h3>IDE window is open</h3>
-          <p>Macro editing continues in the IDE window while it is open.</p>
+          <h3>{t('ideOverlay.title')}</h3>
+          <p>{t('ideOverlay.body')}</p>
           <Button type="primary" block onClick={this.onClickShowIde}>
-            Show IDE window
+            {t('ideOverlay.show')}
           </Button>
           <Button block loading={this.state.closingIde} onClick={this.onClickCloseIde}>
-            Close IDE and continue here
+            {t('ideOverlay.close')}
           </Button>
         </div>
       </div>
@@ -375,32 +377,36 @@ class Sidepanel extends React.Component {
         {!isPlaying ? (
           <span
             className="open-log"
-            title="Show the full log (Data > Logs)"
+            title={t('status.showLogTitle')}
             onClick={this.onClickOpenLog}
           >
-            Log
+            {t('status.openLog')}
           </span>
         ) : null}
         {tone === 'error' && !isPlaying ? (
           <span
             className="fix-with-ai"
-            title="Open AI Chat with this error — the AI fixes the macro"
+            title={t('status.fixWithAiTitle')}
             onClick={this.onClickFixWithAI}
           >
-            Fix with AI ✨
+            {t('status.fixWithAi')}
           </span>
         ) : null}
         </div>
         {scriptWait ? (
           // countdownOnly: a fixed wait (uiv.sleep) just counts down — only
           // deadline waits (finders, page loads, downloads) end in a timeout
-          <Tooltip title={`${scriptWait.label} — ${scriptWait.remainingS}s ${scriptWait.countdownOnly ? 'left' : 'until timeout'}`}>
+          <Tooltip title={scriptWait.countdownOnly
+            ? t('status.waitTitleSleep', { label: scriptWait.label, seconds: scriptWait.remainingS })
+            : t('status.waitTitleTimeout', { label: scriptWait.label, seconds: scriptWait.remainingS })}>
             <span className="status-wait">
               {/* countdown before the label, so the part that wraps away is the
                   tail of the label and never the seconds-remaining — a long
                   label (an "open" carries up to 60 chars of url) used to fill
                   both clamped lines and push the countdown out of sight */}
-              Waiting {scriptWait.remainingS}s {scriptWait.countdownOnly ? 'left' : 'until timeout'} — {scriptWait.label}
+              {scriptWait.countdownOnly
+                ? t('status.waitingSleep', { label: scriptWait.label, seconds: scriptWait.remainingS })
+                : t('status.waitingTimeout', { label: scriptWait.label, seconds: scriptWait.remainingS })}
             </span>
           </Tooltip>
         ) : lastLogText ? (
@@ -734,9 +740,9 @@ class Sidepanel extends React.Component {
 
   getMacroName() {
     const { src } = this.props.editing.meta
-    // no macro selected at all (fresh start) — friendly greeting instead of a blank bar
-    if (!src) return 'Welcome :)'
-    return src.name && src.name.length ? src.name : 'Untitled'
+    // no macro selected at all (fresh start) — muted "ready" instead of a blank bar
+    if (!src) return t('status.ready')
+    return src.name && src.name.length ? src.name : t('status.untitled')
   }
 
   getLatestMacroLog() {
@@ -780,7 +786,7 @@ class Sidepanel extends React.Component {
     return (
       <div
         className="vision-type"
-        title={doShowDesktopIcon ? 'Desktop automation mode — click for Vision settings' : 'Browser automation mode — click for Vision settings'}
+        title={doShowDesktopIcon ? t('vision.titleDesktop') : t('vision.titleBrowser')}
         onClick={() => openSettings('vision')}
       >
         {doShowDesktopIcon ? <ComputerSvg /> : <BrowserSvg />}
@@ -813,7 +819,7 @@ class Sidepanel extends React.Component {
             items={[
               {
                 key: 'Files',
-                label: 'Files',
+                label: t('tabs.files'),
                 children: <Files />
               },
               {
@@ -821,17 +827,17 @@ class Sidepanel extends React.Component {
                 // sparkle while the AI chat agent drives a run — tells the
                 // user why the tab switched and the macro plays "by itself"
                 label: this.props.ui.aiRunningMacro ? (
-                  <Tooltip title="The AI is running this macro">
-                    <span>Macro ✨</span>
+                  <Tooltip title={t('status.macroAiTitle')}>
+                    <span>{t('tabs.macro')}</span>
                   </Tooltip>
                 ) : (
-                  'Macro'
+                  t('tabs.macro')
                 ),
                 children: <Macro />
               },
               {
                 key: 'AiChat',
-                label: 'AI Chat ✨',
+                label: t('tabs.aiChat'),
                 // fills the whole tab area: conversation scrolls, composer pinned
                 className: 'full-height-pane',
                 children: <AiChat renderStatus={this.renderStatus} />
@@ -841,7 +847,7 @@ class Sidepanel extends React.Component {
                 // existing tab-switch logic keep working — only the label
                 // changed when the tab grew the Screenshots/CSV/Visual lists
                 key: 'Logs',
-                label: 'Data',
+                label: t('tabs.data'),
                 children: <Logs />
               }
             ]}

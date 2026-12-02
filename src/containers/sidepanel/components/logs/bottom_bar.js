@@ -9,6 +9,7 @@ import FileSaver from '@/common/lib/file_saver'
 import log from '@/common/log'
 import { dataURItoBlob, sanitizeFileName, uniqueName } from '@/common/utils'
 import { getStorageManager } from '@/services/storage'
+import { t } from '@/i18n'
 
 // Per-tab bottom bar for the Data tab (the play/record controlbar makes no
 // sense there — each side panel tab brings its own bottom controls). Which
@@ -42,7 +43,7 @@ class LogsBottomBar extends React.Component {
 
       return Promise.all(ps).then(() => this.props.listCSV())
       .then(() => {
-        message.info(`${list.length} file(s) imported`)
+        message.info(t('data.csvImported', { count: list.length }))
         this.props.addLog('info', `${list.length} file(s) imported: ${names.join(', ')}`)
       })
     })
@@ -54,8 +55,8 @@ class LogsBottomBar extends React.Component {
   onClickImportCSV = () => {
     if (getStorageManager().isXFileMode()) {
       Modal.info({
-        title: 'In hard-drive mode, there is no need to import CSV/TXT files.',
-        content: 'To view the latest /datasource folder content, press the "Refresh" icon next to the word "Storage mode" in the Files tab.'
+        title: t('data.xfileNoImportTitle'),
+        content: t('data.xfileNoImportBody')
       })
     } else {
       this.csvFileInput.click()
@@ -106,7 +107,7 @@ class LogsBottomBar extends React.Component {
 
     Promise.all(files.map(read))
     .then(fileNames => {
-      message.success(`${fileNames.length} image files imported into Visual tab`)
+      message.success(t('data.imagesImported', { count: fileNames.length }))
       this.props.addLog('info', `${fileNames.length} image files imported: ${fileNames.join(', ')}`)
       this.props.listVisions()
     })
@@ -123,7 +124,7 @@ class LogsBottomBar extends React.Component {
     visionStorage.list()
     .then(visions => {
       if (visions.length === 0) {
-        return message.error('No vision to export')
+        return message.error(t('data.noVisionToExport'))
       }
 
       const ps = visions.map(ss => {
@@ -146,7 +147,7 @@ class LogsBottomBar extends React.Component {
   renderLogsControls () {
     return (
       <React.Fragment>
-        <span className="bar-label">Show:</span>
+        <span className="bar-label">{t('data.show')}</span>
         <Select
           value={this.props.config.logFilter || 'All'}
           onChange={(value) => {
@@ -156,27 +157,27 @@ class LogsBottomBar extends React.Component {
           style={{ flex: 1, minWidth: 0, maxWidth: '160px' }}
           popupMatchSelectWidth={false}
         >
-          <Select.Option value='All'>All</Select.Option>
-          <Select.Option value='Echo'>Echo</Select.Option>
-          <Select.Option value='Echo_And_Status'>Echo &amp; Status</Select.Option>
-          <Select.Option value='Error'>Error &amp; Reports</Select.Option>
-          <Select.Option value='None'>No log</Select.Option>
+          <Select.Option value='All'>{t('data.filterAll')}</Select.Option>
+          <Select.Option value='Echo'>{t('data.filterEcho')}</Select.Option>
+          <Select.Option value='Echo_And_Status'>{t('data.filterEchoStatus')}</Select.Option>
+          <Select.Option value='Error'>{t('data.filterError')}</Select.Option>
+          <Select.Option value='None'>{t('data.filterNone')}</Select.Option>
         </Select>
-        <Button style={{ marginLeft: 'auto' }} onClick={() => this.props.clearLogs()}>Clear log</Button>
+        <Button style={{ marginLeft: 'auto' }} onClick={() => this.props.clearLogs()}>{t('data.clearLog')}</Button>
       </React.Fragment>
     )
   }
 
   renderScreenshotsControls () {
     return (
-      <Button style={{ marginLeft: 'auto' }} onClick={() => this.props.clearScreenshots()}>Clear</Button>
+      <Button style={{ marginLeft: 'auto' }} onClick={() => this.props.clearScreenshots()}>{t('data.clear')}</Button>
     )
   }
 
   renderCSVControls () {
     return (
       <Button style={{ marginLeft: 'auto' }} onClick={this.onClickImportCSV}>
-        Import CSV/TXT
+        {t('data.importCsv')}
         <input
           multiple
           type="file"
@@ -193,7 +194,7 @@ class LogsBottomBar extends React.Component {
     return (
       <React.Fragment>
         <span className="load-image-button ant-btn ant-btn-primary">
-          <label htmlFor="sidepanel_select_image_files">Load Image</label>
+          <label htmlFor="sidepanel_select_image_files">{t('data.loadImage')}</label>
           <input
             multiple
             type="file"
@@ -204,7 +205,7 @@ class LogsBottomBar extends React.Component {
             style={{ display: 'none' }}
           />
         </span>
-        <Button style={{ marginLeft: 'auto' }} onClick={this.exportAllVisions}>Export All</Button>
+        <Button style={{ marginLeft: 'auto' }} onClick={this.exportAllVisions}>{t('data.exportAll')}</Button>
       </React.Fragment>
     )
   }

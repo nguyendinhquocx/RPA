@@ -1,1 +1,22 @@
-[]
+[
+  { "file": "src/actions/simple_actions.ts", "string": "Folder created", "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered" },
+  { "file": "src/actions/simple_actions.ts", "string": "Folder renamed", "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered" },
+  { "file": "src/actions/simple_actions.ts", "string": "New macro created", "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered" },
+  { "file": "src/actions/simple_actions.ts", "string": "Macro renamed", "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered" },
+  { "file": "src/actions/simple_actions.ts", "string": "Macro duplicated", "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered" },
+  { "file": "src/actions/simple_actions.ts", "string": "ZIP", "reason": "file format name — export prompt buttons keep the format literal" },
+  { "file": "src/actions/simple_actions.ts", "string": "JSON", "reason": "file format name — export prompt buttons keep the format literal" },
+  { "file": "src/containers/sidepanel/components/ai_chat/index.tsx", "string": "AI PRO", "reason": "product plan name (brand) — link label stays" },
+  { "file": "src/containers/sidepanel/components/controlbar/index.js", "string": "Ui.Vision", "reason": "INTERIM: promo footer links removed in T5; whitelisted until then" },
+  { "file": "src/containers/sidepanel/components/controlbar/index.js", "string": "Forum", "reason": "INTERIM: promo footer links removed in T5; whitelisted until then" },
+  { "file": "src/containers/sidepanel/components/controlbar/index.js", "string": "Github", "reason": "INTERIM: promo footer links removed in T5; whitelisted until then" },
+  { "file": "src/containers/sidepanel/components/logs/bottom_bar.js", "string": "All", "reason": "persisted config value (logFilter key) fallback, not rendered chrome" },
+  { "file": "src/containers/sidepanel/components/macro/run_panel.js", "string": "All", "reason": "persisted config value (logFilter key) fallback, not rendered chrome" },
+  { "file": "src/containers/sidepanel/components/macro/dev_toolbar.js", "string": "record-button recording", "reason": "CSS class names in a ternary, not user-visible text" },
+  { "file": "src/containers/sidepanel/components/macro/dev_toolbar.js", "string": "record-button", "reason": "CSS class name in a ternary, not user-visible text" },
+  { "file": "src/containers/sidepanel/components/macro/edit_form.js", "string": "https://go.ui.vision/?cmd=${...}", "reason": "URL template for the command docs link" },
+  { "file": "src/containers/sidepanel/components/macro/script_view.js", "string": "script-scope-badge script-scope-${...}", "reason": "CSS class name template, not user-visible text" },
+  { "file": "src/containers/sidepanel/components/macro/source_view.js", "string": "has-error", "reason": "CSS class name in a ternary, not user-visible text" },
+  { "file": "src/containers/sidepanel/components/macro/source_view.js", "string": "no-error", "reason": "CSS class name in a ternary, not user-visible text" },
+  { "file": "src/containers/sidepanel/index.js", "string": "Files", "reason": "persisted sidebarTab key fallback, not rendered chrome" }
+]

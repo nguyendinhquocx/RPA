@@ -5,6 +5,7 @@ import { connect } from 'react-redux'
 import { bindActionCreators } from 'redux'
 
 import * as actions from '@/actions'
+import { t } from '@/i18n'
 import * as C from '@/common/constant'
 import {
   availableCommands,
@@ -214,11 +215,11 @@ class EditForm extends React.Component {
 
     // easy to hit by accident, and it discards everything — always confirm
     Modal.confirm({
-      title: 'Discard unsaved changes?',
-      content: `This undoes all unsaved changes in macro "${this.getTestCaseName()}".`,
-      okText: 'Discard',
+      title: t('editForm.discardTitle'),
+      content: t('macro.discardBody', { name: this.getTestCaseName() }),
+      okText: t('editForm.discardOk'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep editing',
+      cancelText: t('editForm.keepEditing'),
       onOk: () => {
         const { src } = this.props.editing.meta
 
@@ -417,10 +418,10 @@ class EditForm extends React.Component {
 
         case 'setWindowSize': {
           return Modal.confirm({
-            title: 'Confirm',
-            content: 'Do you want to use the current browser dimensions?',
-            okText: 'Yes',
-            cancelText: 'No',
+            title: t('editForm.windowSizeTitle'),
+            content: t('editForm.windowSizeBody'),
+            okText: t('common.yes'),
+            cancelText: t('common.no'),
             onOk: () => {
               return csIpc.ask('PANEL_GET_WINDOW_SIZE_OF_PLAY_TAB').then((size) => {
                 this.props.updateSelectedCommand({
@@ -464,7 +465,7 @@ class EditForm extends React.Component {
     if (selectedCommandIndex === -1 || selectedCommandIndex === null || !selectedCmd) {
       return (
         <div className="edit-form-body empty">
-          Select a command in the table above, or click "+ Add".
+          {t('editForm.selectCommandHint')}
         </div>
       )
     }
@@ -473,12 +474,12 @@ class EditForm extends React.Component {
       <div className="edit-form-body">
         {/* IDE-style rows: label in front, box behind */}
         <div className="field-row">
-        <label>Command</label>
+        <label>{t('editForm.labelCommand')}</label>
         <div className="cmd-row" ref={this.cmdInputRef}>
           <Select
             showSearch
             optionFilterProp="children"
-            placeholder="command"
+            placeholder={t('editForm.placeholderCommand')}
             disabled={!isCmdEditable}
             value={selectedCmd && selectedCmd.cmd}
             onChange={(value) => this.onDetailChange('cmd', value)}
@@ -516,7 +517,7 @@ class EditForm extends React.Component {
           </Select>
           <Button
             size="small"
-            title="Toggle comment"
+            title={t('editForm.toggleComment')}
             disabled={!isCmdEditable}
             onClick={() => {
               this.props.toggleCommentOnSelectedCommand()
@@ -527,22 +528,22 @@ class EditForm extends React.Component {
           {selectedCmd && selectedCmd.cmd ? (
             <a
               className="cmd-info-link"
-              title="Documentation for this command"
+              title={t('editForm.docsTitle')}
               href={`https://go.ui.vision/?cmd=${selectedCmd.cmd.toLowerCase()}`}
               target="_blank"
             >
-              Info
+              {t('editForm.docsLink')}
             </a>
           ) : null}
         </div>
         </div>
 
         <div className="field-row target-field-row">
-        <label>Target</label>
+        <label>{t('editForm.labelTarget')}</label>
         <div className="field-input">
         {shouldUseNormalInputForTarget ? (
           <Input
-            placeholder="target"
+            placeholder={t('editForm.placeholderTarget')}
             disabled={!isCmdEditable}
             value={selectedCmd && selectedCmd.target}
             onChange={(e) => this.onDetailChange('target', e.target.value)}
@@ -564,7 +565,7 @@ class EditForm extends React.Component {
         {shouldUseTextareaForTarget ? (
           <Input.TextArea
             rows={2}
-            placeholder="target"
+            placeholder={t('editForm.placeholderTarget')}
             disabled={!isCmdEditable}
             value={selectedCmd && selectedCmd.target}
             onChange={(e) => this.onDetailChange('target', e.target.value)}
@@ -589,15 +590,15 @@ class EditForm extends React.Component {
             onClick={this.onToggleSelect}
           >
             {isInspecting
-              ? 'Cancel'
-              : (selectedCmd && VISION_IMAGE_COMMANDS.indexOf(selectedCmd.cmd) !== -1 ? '👁Select image' : 'Select element')}
+              ? t('common.cancel')
+              : (selectedCmd && VISION_IMAGE_COMMANDS.indexOf(selectedCmd.cmd) !== -1 ? t('editForm.selectImageVision') : t('editForm.selectElement'))}
           </Button>
           <Button
             size="small"
             disabled={!editable || !isFindEnabled}
             onClick={this.onClickFind}
           >
-            {(selectedCmd && VISION_IMAGE_COMMANDS.indexOf(selectedCmd.cmd) !== -1 ? '👁' : '') + 'Find'}
+            {(selectedCmd && VISION_IMAGE_COMMANDS.indexOf(selectedCmd.cmd) !== -1 ? '👁' : '') + t('editForm.find')}
           </Button>
         </div>
         </div>
@@ -606,29 +607,29 @@ class EditForm extends React.Component {
           <div className="field-row">
             <label />
             <div className="target-image-preview">
-              <img src={this.state.targetPreviewUrl} alt="target image" />
+              <img src={this.state.targetPreviewUrl} alt={t('editForm.altTargetImage')} />
             </div>
           </div>
         ) : null}
 
         <div className="field-row">
-        <label>Value</label>
+        <label>{t('editForm.labelValue')}</label>
         <Input
           disabled={!isCmdEditable}
           value={selectedCmd && selectedCmd.value}
           onChange={(e) => this.onDetailChange('value', e.target.value)}
-          placeholder="value"
+          placeholder={t('editForm.placeholderValue')}
           size="small"
         />
         </div>
 
         <div className="field-row">
-        <label>Description</label>
+        <label>{t('editForm.labelDescription')}</label>
         <Input
           disabled={!isCmdEditable}
           value={selectedCmd && selectedCmd.description}
           onChange={(e) => this.onDetailChange('description', e.target.value)}
-          placeholder="description"
+          placeholder={t('editForm.placeholderDescription')}
           size="small"
         />
         </div>
@@ -641,8 +642,8 @@ class EditForm extends React.Component {
     const { selectedCommandIndex } = this.props
 
     const title = typeof selectedCommandIndex === 'number' && selectedCommandIndex >= 0
-      ? `Edit line ${selectedCommandIndex + 1}`
-      : 'Command editor'
+      ? t('editForm.editLine', { line: selectedCommandIndex + 1 })
+      : t('editForm.title')
 
     const canEdit = this.isPlayerStopped() && getLicenseService().canPerform(Feature.Edit)
     const hasSelection = typeof selectedCommandIndex === 'number' && selectedCommandIndex >= 0
@@ -651,13 +652,13 @@ class EditForm extends React.Component {
       <div className="sidepanel-edit-form" onKeyDown={this.onKeyDown}>
         {this.props.hasUnsaved && canEdit ? (
           <div className="edit-form-unsaved-bar">
-            <span className="unsaved-note">Unsaved changes</span>
+            <span className="unsaved-note">{t('editForm.unsaved')}</span>
             <span className="unsaved-actions">
               <Button size="small" type="primary" onClick={this.onClickSave}>
-                Save
+                {t('editForm.save')}
               </Button>
-              <Button size="small" title="Discard the unsaved changes" onClick={this.onClickCancelEdits}>
-                Cancel
+              <Button size="small" title={t('macro.discardTitle')} onClick={this.onClickCancelEdits}>
+                {t('editForm.cancel')}
               </Button>
             </span>
           </div>
@@ -668,25 +669,25 @@ class EditForm extends React.Component {
             <Button
               size="small"
               icon={<PlusOutlined />}
-              title="Add command"
+              title={t('editForm.addCommand')}
               disabled={!canEdit}
               onClick={this.onAddCommand}
             >
-              Add
+              {t('editForm.add')}
             </Button>
             <Button
               size="small"
               icon={<CopyOutlined />}
-              title="Duplicate the selected command"
+              title={t('editForm.duplicateCmdTitle')}
               disabled={!canEdit || !hasSelection}
               onClick={this.onDuplicateCommand}
             >
-              Duplicate
+              {t('editForm.duplicate')}
             </Button>
             <Button
               size="small"
               type="text"
-              title={expanded ? 'Collapse' : 'Expand'}
+              title={expanded ? t('editForm.collapse') : t('editForm.expand')}
               icon={expanded ? <DownOutlined /> : <UpOutlined />}
               onClick={(e) => { e.stopPropagation(); this.toggle() }}
             />

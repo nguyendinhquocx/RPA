@@ -8,6 +8,7 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import { renderLogType } from '@/common/macro_log'
 import { openSettings } from '@/ext/common/tab'
 import { goUivUrl } from '@/common/uiv_link'
+import { t } from '@/i18n'
 
 // The log list itself, extracted from the former Logs tab so the same view
 // can render in two places: the Data tab (full height) and the collapsible
@@ -60,7 +61,7 @@ class LogList extends React.Component {
       <div style={{ marginLeft: '80px' }}>
         {stack.map((item, i) => (
           <div key={i}>
-            At <a
+            {t('log.at')} <a
               href="#"
               onClick={e => {
                 e.preventDefault()
@@ -73,7 +74,7 @@ class LogList extends React.Component {
                 }
               }}
             >
-              Line {item.commandIndex + 1} in {item.macroName}
+              {t('log.lineIn', { line: item.commandIndex + 1, name: item.macroName })}
             </a>
           </div>
         ))}
@@ -93,7 +94,7 @@ class LogList extends React.Component {
     const linksToAdd = []
 
     this.logLinkPatterns.forEach((item) => {
-      const [patternReg, link, anchorText = '(more info)'] = item
+      const [patternReg, link, anchorText = t('log.moreInfo')] = item
 
       if (patternReg.test(text)) {
         linksToAdd.push(
@@ -136,15 +137,13 @@ class LogList extends React.Component {
           <span>
             <span>{log.text}</span>
             <span style={{ display: 'block', marginTop: '4px' }}>
-              This command controls the real mouse/keyboard or reads the screen, which a browser
-              extension cannot do alone — it needs the free Desktop Automation module (a small
-              native helper) installed once.{' '}
+              {t('log.xmoduleHelp')}{' '}
               <a
                 href={goUivUrl(`https://go.ui.vision/?help=desktop_${os}`)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Download for {osName}
+                {t('log.downloadFor', { os: osName })}
               </a>
               {' · '}
               <a
@@ -152,7 +151,7 @@ class LogList extends React.Component {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Learn more
+                {t('log.learnMore')}
               </a>
               {' · '}
               <a
@@ -162,7 +161,7 @@ class LogList extends React.Component {
                   openSettings('desktop-automation')
                 }}
               >
-                Settings
+                {t('log.settings')}
               </a>
             </span>
           </span>
@@ -172,7 +171,7 @@ class LogList extends React.Component {
       if (/OCR feature disabled/.test(log.text)) {
         return (
           <span>
-            <span>OCR feature disabled. Please enable it in the </span>
+            <span>{t('log.ocrDisabled')} </span>
             <a
               href="#"
               onClick={e => {
@@ -180,7 +179,7 @@ class LogList extends React.Component {
                 openSettings('ocr')
               }}
             >
-              OCR Settings
+              {t('log.ocrSettings')}
             </a>
           </span>
         )
@@ -201,7 +200,7 @@ class LogList extends React.Component {
           this.props.gotoScriptLineInMacro(jump.macroId, jump.line)
         }}
       >
-        Jump to line {jump.line}
+        {t('log.jumpToLine', { line: jump.line })}
       </a>
     ) : null
 
@@ -227,9 +226,9 @@ class LogList extends React.Component {
             }
           }}
         >
-          <span>Line {source.commandIndex + 1}</span>
+          <span>{t('log.lineAt', { line: source.commandIndex + 1 })}</span>
           {!source.isSubroutine ? null : (
-            <span> (Sub: {source.macroName})</span>
+            <span> {t('log.sub', { name: source.macroName })}</span>
           )}
         </a>
         <span>: </span>
@@ -277,7 +276,7 @@ class LogList extends React.Component {
     if (!logs.length) {
       return (
         <div>
-          <div className="no-data">(empty)</div>
+          <div className="no-data">{t('data.empty')}</div>
         </div>
       )
     }

@@ -6,6 +6,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleDot } from '@fortawesome/free-regular-svg-icons/faCircleDot'
 
 import * as actions from '@/actions'
+import { t } from '@/i18n'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import * as C from '@/common/constant'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
@@ -68,8 +69,7 @@ class DevToolbar extends React.Component {
 
   onToggleRecord = async () => {
     if (isCVTypeForDesktop(this.props.config.cvScope)) {
-      const msg =
-        'Recording is only available for browser automation. Desktop automation macros are created by adding XClick and other visual commands step by step.'
+      const msg = t('macro.recBrowserOnly')
 
       this.props.addLog('warning', msg)
       return message.warn(msg, 2.5)
@@ -77,9 +77,7 @@ class DevToolbar extends React.Component {
 
     const tabInfo = await this.getCurrentRecordedtab()
     if (!tabInfo || !/^(https?:|file:)/.test(tabInfo.url)) {
-      return message.error(
-        'Web recording works only on normal browser pages. For other pages, please use desktop automation.'
-      )
+      return message.error(t('macro.webRecordingOnly'))
     }
 
     if (this.props.status === C.APP_STATUS.RECORDER) {
@@ -134,15 +132,15 @@ class DevToolbar extends React.Component {
           disabled={this.props.player.status !== C.PLAYER_STATUS.STOPPED}
           title={
             isRecording
-              ? 'Stop recording'
+              ? t('macro.recStop')
               : this.props.isScriptView
-                ? 'Record — browser actions are appended to the script as uiv.* lines'
-                : 'Record'
+                ? t('macro.recTitleScript')
+                : t('macro.recTitle')
           }
           onClick={this.onToggleRecord}
         >
           <FontAwesomeIcon icon={faCircleDot} />
-          <span> {isRecording ? 'Stop' : 'Rec'}</span>
+          <span> {isRecording ? t('scriptView.stop') : t('macro.recTitle')}</span>
         </Button>
         <Button
           className="new-macro-button"
@@ -153,10 +151,10 @@ class DevToolbar extends React.Component {
             this.props.player.status !== C.PLAYER_STATUS.STOPPED ||
             !getLicenseService().canPerform(Feature.Edit)
           }
-          title="Create a new macro"
+          title={t('macro.newMacroTitle')}
           onClick={this.addTestCase}
         >
-          <span>+ Macro</span>
+          <span>{t('macro.newMacro')}</span>
         </Button>
       </div>
     )

@@ -7,6 +7,7 @@ import * as actions from '@/actions'
 import { isLinux, isMac } from '@/common/ts_utils'
 import { getXModule2API } from '@/services/xmodules2/native'
 import { openSettings } from '@/ext/common/tab'
+import { t } from '@/i18n'
 
 // "Complete the Desktop Automation setup" — the permission buttons live in
 // Settings > Desktop Automation, but nobody goes there on their own: after
@@ -89,32 +90,28 @@ class DaSetupDialog extends React.Component {
         open
         centered
         width={460}
-        title="Complete the Desktop Automation setup"
+        title={t('daSetup.title')}
         onOk={this.onOpenSettings}
-        okText="Open Settings"
+        okText={t('daSetup.openSettings')}
         onCancel={this.onLater}
-        cancelText="Later"
+        cancelText={t('daSetup.later')}
         className="da-setup-dialog"
       >
         <p>
-          The Ui.Vision for Desktop app is installed, but{' '}
-          {isMac() ? 'macOS' : 'your desktop'} still needs your permission
-          before it can work:
+          {isMac() ? t('daSetup.introMac') : t('daSetup.introLinux')}
         </p>
         <ul>
           <li>
-            <strong>{isMac() ? 'Accessibility' : 'Remote input'}</strong> — send
-            real mouse clicks and keystrokes (XClick, XType)
+            <strong>{isMac() ? t('daSetup.accessibility') : t('daSetup.remoteInput')}</strong>
+            {t('daSetup.accessibilityDesc')}
           </li>
           <li>
-            <strong>{isMac() ? 'Screen Recording' : 'Screen capture'}</strong> —
-            capture the screen for desktop image search and OCR
+            <strong>{isMac() ? t('daSetup.screenRecording') : t('daSetup.capture')}</strong>
+            {t('daSetup.screenRecordingDesc')}
           </li>
         </ul>
         <p>
-          Until both are granted, desktop automation commands fail. Grant them
-          with one click per permission in Settings — the status lights there
-          show when everything is ready.
+          {t('daSetup.outro')}
         </p>
       </Modal>
     )

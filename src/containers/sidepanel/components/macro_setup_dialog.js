@@ -4,6 +4,7 @@ import { connect } from 'react-redux'
 import { bindActionCreators } from 'redux'
 
 import * as actions from '@/actions'
+import { t } from '@/i18n'
 
 // A one-time NOTICE for upgrading users. It used to be a choice — "show
 // classic macros, or JS, or both" — but there is nothing left to choose: the
@@ -42,24 +43,21 @@ class MacroSetupDialog extends React.Component {
         maskClosable={false}
         keyboard={false}
         width={460}
-        title="Your macros are all still here"
+        title={t('macroSetup.title')}
         onOk={this.dismiss}
-        okText="OK"
+        okText={t('common.ok')}
         cancelButtonProps={{ style: { display: 'none' } }}
         className="macro-setup-dialog"
       >
         <p>
-          Ui.Vision now has a second macro format: <strong>JS scripts</strong> — real JavaScript, with loops,
-          conditions and error handling written the normal way. It is the recommended format for new macros, and the
-          one the AI writes.
+          {t('macroSetup.body1a')}<strong>{t('macroSetup.body1b')}</strong>{t('macroSetup.body1c')}
         </p>
 
         {/* The whole point of this dialog is that nothing was taken away. It
             says so plainly rather than implying it, because an update that
             looks like it ate your work is the fear this is here to answer. */}
         <p className="macro-setup-reassure">
-          <strong>Your existing macros work and replay exactly as before.</strong> Nothing was converted, nothing was
-          deleted, and every macro is still in your list. The core engine has not changed — it has only been improved.
+          <strong>{t('macroSetup.body2a')}</strong>{t('macroSetup.body2b')}
         </p>
       </Modal>
     )

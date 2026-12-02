@@ -5,6 +5,7 @@ import { connect } from 'react-redux'
 import { bindActionCreators } from 'redux'
 
 import * as actions from '@/actions'
+import { t } from '@/i18n'
 import { createVarsFilter, getVarsInstance } from '@/common/variables'
 
 // Live variable values for the Macro tab's run panel — updates while a macro
@@ -20,13 +21,13 @@ class VariablesTable extends React.Component {
           onClick={e => this.props.updateConfig({ showCommonInternalVariables: e.target.checked })}
           checked={showCommonInternalVariables}
         >
-          Show most common <a href="https://go.ui.vision/?help=internalvars" target="_blank">internal variables</a>
+          {t('variables.showCommon')} <a href="https://go.ui.vision/?help=internalvars" target="_blank">{t('variables.internalVars')}</a>
         </Checkbox>
         <Checkbox
           onClick={e => this.props.updateConfig({ showAdvancedInternalVariables: e.target.checked })}
           checked={showAdvancedInternalVariables}
         >
-          Show advanced <a href="https://go.ui.vision/?help=internalvars" target="_blank">internal variables</a>
+          {t('variables.showAdvanced')} <a href="https://go.ui.vision/?help=internalvars" target="_blank">{t('variables.internalVars')}</a>
         </Checkbox>
       </div>
     )
@@ -52,8 +53,8 @@ class VariablesTable extends React.Component {
     const rows = [...scriptRows, ...variables]
 
     const columns = [
-      { title: 'Name',  dataIndex: 'key',   key: 'key',   width: '40%' },
-      { title: 'Value', dataIndex: 'value', key: 'value', render: (val) => JSON.stringify(val) || 'undefined' }
+      { title: t('variables.colName'),  dataIndex: 'key',   key: 'key',   width: '40%' },
+      { title: t('variables.colValue'), dataIndex: 'value', key: 'value', render: (val) => JSON.stringify(val) || 'undefined' }
     ]
 
     return (
@@ -64,7 +65,7 @@ class VariablesTable extends React.Component {
             trigger="click"
             placement="topRight"
           >
-            <Button size="small" type="text" icon={<SettingOutlined />} title="Internal variables" />
+            <Button size="small" type="text" icon={<SettingOutlined />} title={t('variables.internalVarsTitle')} />
           </Popover>
         </div>
         <Table
@@ -74,7 +75,7 @@ class VariablesTable extends React.Component {
           bordered={true}
           size="small"
           rowKey={(record) => (record.isJs ? 'js:' : 'uiv:') + record.key}
-          locale={{ emptyText: 'No variables yet — they appear here during a macro run' }}
+          locale={{ emptyText: t('variables.empty') }}
           rowClassName={(record) => {
             if (record.isJs) return 'js-var'
             const vars = getVarsInstance()

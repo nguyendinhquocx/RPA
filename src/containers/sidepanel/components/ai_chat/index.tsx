@@ -19,6 +19,7 @@ import { MacroAgentService } from '@/services/ai/macro_agent/service'
 import { ComputerUseMessageType } from '@/services/ai/computer_use/model'
 import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
 import { Button, Dropdown, Input, Tooltip } from 'antd'
+import { t } from '@/i18n'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 // Deep-path imports keep webpack from bundling the whole icon set (tree-shaking
 // is disabled by the CommonJS babel transform in webpack.prod.config.js)
@@ -26,6 +27,15 @@ import { faArrowUp } from '@fortawesome/free-solid-svg-icons/faArrowUp'
 import { faStop } from '@fortawesome/free-solid-svg-icons/faStop'
 import { faPlus } from '@fortawesome/free-solid-svg-icons/faPlus'
 import { openSettings } from '@/ext/common/tab'
+
+// Sender names shown in the transcript. The internal keys stay English
+// (they drive className/logic); only the rendered label is localized.
+const SENDER_LABELS: Record<string, string> = {
+  You: t('aiChat.senderYou'),
+  AI: t('aiChat.senderAi'),
+  Action: t('aiChat.senderAction'),
+  Error: t('aiChat.senderError')
+}
 
 interface AiChatState {
   processRunning: boolean
@@ -249,7 +259,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // everything else (actions, tool results) shows as "what runs right now"
     if (type === 'status') {
       const calling = /^Calling API \((.+)\)$/.exec(message)
-      this.setState({ statusText: calling ? `Waiting for AI answer (${calling[1]})` : message })
+      this.setState({ statusText: calling ? t('aiChat.waitingForAi', { provider: calling[1] }) : message })
     } else if (isActionOrResult) {
       this.setState({ statusText: message })
     }
@@ -333,14 +343,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // takes, so what this shows is exactly what users get. No AI call is made.
     if (prompt.trim().toLowerCase() === 'debugshowaiprobanner') {
       this.setState({ aiPromptText: '' })
-      this.addConversation('Error', 'Daily free AI limit reached. It resets at midnight. Add your own API key in Settings > AI for unlimited use or sign-up for the Ui.Vision AI PRO plan.', true)
+      this.addConversation('Error', t('aiChat.debugLimit'), true)
       return
     }
 
     // consent gate: without an explicit choice the default provider would be
     // the free tier, and nothing may be sent to its server before the opt-in
     if (isFreeTierConsentPending(this.props.config)) {
-      this.addConversation('AI', 'Please choose your AI setup first (see above): the free Ui.Vision AI, or your own AI in the settings.')
+      this.addConversation('AI', t('aiChat.consentNeeded'))
       return
     }
 
@@ -350,7 +360,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.setState({
       processRunning: true,
       aiPromptText: '',
-      statusText: 'Starting'
+      statusText: t('aiChat.starting')
     })
 
     return this.getMacroAgentService()
@@ -412,27 +422,23 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   renderProviderChoice = () => (
     <div className="ai-welcome">
       <div className="ai-setup-card">
-        {this.state.debugProviderChoice && <Button size="small" onClick={this.dismissDebugProviderChoice}>Close preview</Button>}
+        {this.state.debugProviderChoice && <Button size="small" onClick={this.dismissDebugProviderChoice}>{t('aiChat.closePreview')}</Button>}
         <p>
-          <strong>One-time setup: choose your AI</strong>
+          <strong>{t('aiChat.providerTitle')}</strong>
         </p>
         <p>
-          Ui.Vision is built for 100% local operation - you can connect your own AI (local, or with your API key)
-          in the settings at any time. Because local AI takes some setup and a fast machine, we offer a free
-          Ui.Vision AI service.
+          {t('aiChat.providerBody1')}
         </p>
         <p>
-          If you use it, your chat content (including screenshots) is sent to our server only to compute the AI
-          answer. We do not store this content on our server. Selecting the Free Plan turns on basic extension
-          usage statistics. You can review them or turn them off anytime in Settings &gt; Advanced &gt; Privacy.
+          {t('aiChat.providerBody2')}
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '10px 0' }}>
           <Button type="primary" onClick={this.chooseFreeTier} style={{ height: 'auto', whiteSpace: 'normal', padding: '8px 15px' }}>
-            Use Ui.Vision AI - free, no setup needed
+            {t('aiChat.useFree')}
           </Button>
-          <Button onClick={this.openAiSettings} style={{ height: 'auto', whiteSpace: 'normal', padding: '8px 15px' }}>I use my own AI - open settings</Button>
+          <Button onClick={this.openAiSettings} style={{ height: 'auto', whiteSpace: 'normal', padding: '8px 15px' }}>{t('aiChat.useOwn')}</Button>
         </div>
-        <p>Either way, the created macros run 100% locally in this browser extension.</p>
+        <p>{t('aiChat.providerFooter')}</p>
       </div>
     </div>
   )
@@ -466,29 +472,29 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
 
     const creationPrompts = [
       {
-        label: 'Search Wikipedia for "Solar cell"',
+        label: t('chip.searchWiki'),
         prompt: 'Search Wikipedia for "Solar cell".'
       },
       {
-        label: 'Extract GitHub stars to CSV',
+        label: t('chip.extractStars'),
         prompt:
           'Extract the star count from https://github.com/A9T9/RPA and save it to a csv file with a date/time stamp.'
       },
       {
-        label: 'Fill the Ui.Vision contact form with test data',
+        label: t('chip.fillForm'),
         prompt:
           'Fill out the Ui.Vision contact form with funny test data and submit it. Use subject [AI Test] so the team can filter these out.'
       },
       {
-        label: 'Download the 3 XModules (Win, Mac, Linux)',
+        label: t('chip.downloadXModules'),
         prompt: 'Download the 3 Ui.Vision XModules (Win, Mac, Linux) from https://ui.vision/rpa/x/download'
       },
       {
-        label: 'Run OCR on the Ui.Vision logo at ocr.space',
+        label: t('chip.runOcr'),
         prompt: 'Go to ocr.space and run OCR on https://ui.vision/content/images/ui.vision.logo2.webp'
       },
       {
-        label: 'What can you automate?',
+        label: t('chip.whatCanYou'),
         prompt: 'What kinds of tasks can you automate for me? Give a few concrete examples.'
       }
     ]
@@ -497,15 +503,15 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       ? [
           lastRunFailed
             ? {
-                label: `Fix the last error (${macroName})`,
+                label: t('chip.fixLastError', { name: macroName }),
                 prompt: `My macro "${macroName}" failed${lastErrorText ? ` with this error:\n${lastErrorText}` : ''}.\n\nPlease fix the current macro.`
               }
             : {
-                label: `Run again (${macroName})`,
+                label: t('chip.runAgain', { name: macroName }),
                 runAgain: true
               },
           {
-            label: 'Explain the current macro',
+            label: t('chip.explainMacro'),
             prompt: 'Explain what the current macro does, step by step, in simple terms.'
           },
           // keep one creation example so "build something new" stays visible —
@@ -518,12 +524,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       <div className="ai-welcome">
         {this.state.freeTierJustChosen ? (
           <p>
-            <strong>Great — you are all set!</strong> What macro should we create?
+            <strong>{t('aiChat.welcomeReady1')}</strong> {t('aiChat.welcomeReady2')}
           </p>
         ) : null}
         <p>
-          Tell the AI what to automate. It builds the macro in the editor, runs it and fixes it until it works. Try an
-          example:
+          {t('aiChat.welcomeIntro')}
         </p>
         <div className="ai-example-prompts">
           {examplePrompts.map((p: { label: string; prompt?: string; disabled?: boolean; runAgain?: boolean }) => (
@@ -539,7 +544,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         </div>
         {needsApiKey ? (
           <p className="ai-key-hint">
-            One-time setup: add a {providerConfig.label} API key first —{' '}
+            {t('aiChat.keyHint', { provider: providerConfig.label })}{' '}
             <a
               href="#"
               onClick={(e) => {
@@ -547,7 +552,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                 this.openAiSettings()
               }}
             >
-              open AI settings
+              {t('aiChat.openAiSettings')}
             </a>
             .
           </p>
@@ -572,7 +577,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                   <div
                     className={`${item.sender === 'Error' ? 'sender-error' : item.sender === 'You' ? 'sender-you' : item.sender === 'AI' ? 'sender-ai' : 'sender-action'}`}
                   >
-                    <span className="sender">{`${item.sender}: `}</span>
+                    <span className="sender">{`${SENDER_LABELS[item.sender] || item.sender}: `}</span>
                     {item.sender === 'AI' ? renderInlineMarkdown(item.message) : item.message}
                     {/* shortcut into the AI settings tab: missing/invalid API
                         key errors, missing local model name, and the loop-limit
@@ -587,7 +592,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                           this.openAiSettings()
                         }}
                       >
-                        Open AI settings
+                        {t('aiChat.openAiSettingsLink')}
                       </a>
                     ) : null}
                     {/* AI PRO upsell under the daily-limit error — the one
@@ -595,7 +600,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                         keeps the plain error; the clickable pitch lives here. */}
                     {item.sender === 'Error' && /Daily free AI limit|E703/i.test(item.message) ? (
                       <div className="ai-pro-banner">
-                        Increase your AI limit 10 times with our new AI PRO plan - more details at{' '}
+                        {t('aiChat.proBanner')}{' '}
                         <a href="https://go.ui.vision/?help=aipro" target="_blank" rel="noreferrer">
                           AI PRO
                         </a>
@@ -604,8 +609,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                     ) : null}
                   </div>
                   {item.sender === 'Error' && /XModule|native.*host|local OCR/i.test(item.message) && <div>
-                    <Button onClick={() => openSettings('desktop-automation')}>Install XModule</Button>
-                    <Button onClick={async () => { const available = await isXModuleOcrAvailable(true); this.addConversation('AI', available ? 'Local OCR is available. Your next message will use the updated capabilities.' : 'Local OCR is still unavailable. Check XModule installation and connection in Desktop Automation settings.'); }}>Check again</Button>
+                    <Button onClick={() => openSettings('desktop-automation')}>{t('aiChat.installXModule')}</Button>
+                    <Button onClick={async () => { const available = await isXModuleOcrAvailable(true); this.addConversation('AI', available ? t('aiChat.ocrAvailable') : t('aiChat.ocrUnavailable')); }}>{t('aiChat.checkAgain')}</Button>
                   </div>}
                   {/* the vision image a save_element_image / save_relative_image
                       step just created — the file name alone hides a wrong
@@ -616,7 +621,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                         src={item.image.dataUrl}
                         style={visionImageStyle(item.image)}
                         alt={item.message}
-                        title="Click to open full size in a new tab"
+                        title={t('aiChat.imageTitle')}
                         onClick={() => openImageFullSize(item.image!.dataUrl)}
                       />
                     </div>
@@ -628,15 +633,15 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
           {this.state.processRunning ? (
             <div className="ai-status-bar">
               <span className="ai-status-spinner" />
-              <span className="ai-status-text">{this.state.statusText || 'Working'}</span>
+              <span className="ai-status-text">{this.state.statusText || t('aiChat.working')}</span>
             </div>
           ) : null}
         </div>
         <div className="chat-footer">
           <Input.TextArea
             className="chat-input"
-            aria-label="Message AI"
-            placeholder="Ask anything or describe a task…"
+            aria-label={t('aiChat.composerAria')}
+            placeholder={t('aiChat.composerPlaceholder')}
             autoSize={{ minRows: 1, maxRows: 6 }}
             value={this.state.aiPromptText}
             onChange={(e) => this.setState({ aiPromptText: e.target.value })}
@@ -651,8 +656,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
           <div className="chat-actions">
             <Dropdown trigger={['click']} placement="topLeft" menu={{
               items: [
-                { key: 'new', label: this.state.processRunning ? 'New chat (stops the current run)' : 'New chat' },
-                { key: 'clear', label: 'Clear chat', disabled: this.state.conversation.length === 0 }
+                { key: 'new', label: this.state.processRunning ? t('aiChat.newChatRunning') : t('aiChat.newChat') },
+                { key: 'clear', label: t('aiChat.clearChat'), disabled: this.state.conversation.length === 0 }
               ],
               onClick: ({ key }) => {
                 if (key === 'new') this.newChat()
@@ -663,7 +668,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                 className="new-chat-button"
                 shape="circle"
                 type="text"
-                aria-label="Chat actions"
+                aria-label={t('aiChat.chatActionsAria')}
               >
                 <FontAwesomeIcon icon={faPlus} />
               </Button>
@@ -672,16 +677,16 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               {!this.state.debugProviderChoice && !isFreeTierConsentPending(this.props.config) && <AIEnginePicker config={this.props.config} updateConfig={this.props.updateConfig} disabled={this.state.processRunning} />}
             </div>
             {this.state.processRunning ? (
-              <Tooltip title="Stop">
-                <Button aria-label="Stop" className="send-button stop" shape="circle" type="primary" danger onClick={this.stop}>
+              <Tooltip title={t('aiChat.stopTitle')}>
+                <Button aria-label={t('aiChat.stopTitle')} className="send-button stop" shape="circle" type="primary" danger onClick={this.stop}>
                   <FontAwesomeIcon icon={faStop} />
                 </Button>
               </Tooltip>
             ) : (
-              <Tooltip title="Send (Enter)">
+              <Tooltip title={t('aiChat.sendTitle')}>
                 <Button
                   className="send-button"
-                  aria-label="Send message"
+                  aria-label={t('aiChat.send')}
                   shape="circle"
                   type="primary"
                   disabled={this.state.aiPromptText.trim() === ''}

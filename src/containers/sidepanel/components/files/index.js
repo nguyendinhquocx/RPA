@@ -25,6 +25,7 @@ import { ensureAllUrlsPermission } from '@/common/firefox_permission';
 import config from '@/config';
 import { getActiveTabId, showPanelWindow } from '@/ext/common/tab';
 import { isScriptRunning, runScript } from '@/modules/script_runner';
+import { t } from '@/i18n';
 import { getDesktopAppClient, ensureDesktopApp, macroRunTarget } from '@/services/desktop_app';
 import { xmodules2Active } from '@/services/xmodules2/routing';
 import {
@@ -57,7 +58,7 @@ class Files extends React.Component {
   onClickRename = () => {
     this.props.renameTestCase(this.state.rename, this.state.renameTcId)
       .then(() => {
-        message.success('successfully renamed!', 1.5)
+        message.success(t('files.renameSuccess'), 1.5)
         this.toggleRenameModal(false)
       })
       .catch((e) => {
@@ -146,7 +147,7 @@ class Files extends React.Component {
           {
             const name = ((this.props.editing.meta && this.props.editing.meta.src && this.props.editing.meta.src.name) || 'macro').replace(/\.js$/i, '') + '.js'
             if (macroRunTarget(name, script) === 'desktop-app') {
-              this.runScriptInDesktopApp(name, script).catch(e => message.error(`Desktop app run failed: ${(e && e.message) || e}`, 6))
+              this.runScriptInDesktopApp(name, script).catch(e => message.error(t('files.desktopRunFailed', { error: (e && e.message) || e }), 6))
               return
             }
           }
@@ -161,7 +162,7 @@ class Files extends React.Component {
           }
 
           runRound(from).catch(e => {
-            message.error(`Script failed to start: ${(e && e.message) || e}`, 3)
+            message.error(t('files.scriptStartFailed', { error: (e && e.message) || e }), 3)
           })
           return
         }
@@ -308,7 +309,7 @@ class Files extends React.Component {
     const { filteredMacroFileNodeData } = this.props
 
     if (this.props.isLoadingMacros && this.props.isMacroFolderNodeListEmpty) {
-      return <div className="no-data">Loading macros...</div>
+      return <div className="no-data">{t('files.loadingMacros')}</div>
     }
 
     // brand-new install (no macros at all, no filter): point to the AI-first
@@ -316,12 +317,12 @@ class Files extends React.Component {
     if (this.props.isMacroFolderNodeListEmpty && filteredMacroFileNodeData.length === 0) {
       return (
         <div className="files-empty-cta">
-          <p className="cta-title">No macros yet</p>
+          <p className="cta-title">{t('files.emptyTitle')}</p>
           <p className="cta-text">
-            Describe what you want in AI Chat — the AI builds the macro for you and saves it here.
+            {t('files.emptyText')}
           </p>
           <Button type="primary" onClick={() => this.props.updateUI({ sidebarTab: 'AiChat' })}>
-            Open AI Chat ✨
+            {t('files.emptyOpenChat')}
           </Button>
         </div>
       )
@@ -330,7 +331,7 @@ class Files extends React.Component {
     return (
       <div className="sidebar-macros">
         {filteredMacroFileNodeData.length === 0 ? (
-          <div className="no-data">No macro found</div>
+          <div className="no-data">{t('files.noMatch')}</div>
         ) : null}
         <FileTree
           nodes={filteredMacroFileNodeData}
@@ -368,7 +369,7 @@ class Files extends React.Component {
           type: MenuItemType.Button,
           disabled: !getLicenseService().canPerform(Feature.Edit),
           data: {
-            content: 'New macro',
+            content: t('ctx.newMacro'),
             onClick: () => {
               return getSaveTestCase().saveOrNot().then(() => {
                 this.props.macroCreateFile({
@@ -381,7 +382,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'New folder',
+            content: t('ctx.newFolder'),
             onClick: () => {
               this.props.macroCreateFolder({
                 name: 'untitled',
@@ -393,7 +394,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Rename',
+            content: t('common.rename'),
             onClick: () => {
               this.props.macroRenameFolder({
                 dir:  folderEntry.entryPath
@@ -404,7 +405,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Delete',
+            content: t('common.delete'),
             onClick: () => {
               this.props.macroDeleteFolder({
                 dir:  folderEntry.entryPath
@@ -419,7 +420,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play all in folder',
+            content: t('ctx.playAll'),
             onClick: async () => {
               if (!(await ensureAllUrlsPermission())) return
 
@@ -430,7 +431,7 @@ class Files extends React.Component {
               const macros = collectMacroFileNodes(folderEntry)
 
               if (macros.length === 0) {
-                message.error(`No macros in folder '${folderName}'`, 2)
+                message.error(t('ctx.noMacrosInFolder', { name: folderName }), 2)
                 return
               }
 
@@ -453,7 +454,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play all in folder in loop..',
+            content: t('ctx.playAllLoop'),
             onClick: async () => {
               if (!(await ensureAllUrlsPermission())) return
 
@@ -461,7 +462,7 @@ class Files extends React.Component {
               const macros = collectMacroFileNodes(folderEntry)
 
               if (macros.length === 0) {
-                message.error(`No macros in folder '${folderName}'`, 2)
+                message.error(t('ctx.noMacrosInFolder', { name: folderName }), 2)
                 return
               }
 
@@ -492,7 +493,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Import JSON or ZIP',
+            content: t('ctx.importJsonZip'),
             onClick: () => {
               const $selectFile = document.getElementById('select_json_files_for_macros')
 
@@ -523,7 +524,7 @@ class Files extends React.Component {
       const data = (macro && macro.data) || {}
       const script = typeof data.script === 'string' ? data.script : (typeof data.Script === 'string' ? data.Script : null)
       if (!script || !script.trim()) {
-        message.warning('Only JavaScript macros run in the desktop app (this one is a command table)')
+        message.warning(t('files.desktopOnlyJs'))
         return
       }
       const name = (macro.name || macroNode.name || 'macro').replace(/\.js$/i, '') + '.js'
@@ -546,8 +547,8 @@ class Files extends React.Component {
         if (l.kind === 'info') return
         addLog(l.kind === 'echo' ? 'echo' : l.kind === 'error' ? 'error' : 'status', `[app] ${l.text}`)
       }).then((res) => {
-        if (res.ok) message.success(`"${name}" completed in the desktop app`, 4)
-        else message.error(`"${name}" failed in the desktop app: ${res.error}`, 8)
+        if (res.ok) message.success(t('files.desktopCompleted', { name }), 4)
+        else message.error(t('files.desktopFailed', { name, error: res.error }), 8)
         return res
       })
     })
@@ -579,7 +580,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play',
+            content: t('ctx.play'),
             onClick: () => {
               this.playTestCase(macroNode.fullPath)
             }
@@ -588,7 +589,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play in loop..',
+            content: t('ctx.playLoop'),
             onClick: () => {
               return this.promptLoopCount(loops => {
                 this.playTestCase(macroNode.fullPath, loops)
@@ -603,14 +604,14 @@ class Files extends React.Component {
         true ? {
           type: MenuItemType.Button,
           data: {
-            content: 'Play in Desktop App',
+            content: t('ctx.playDesktop'),
             onClick: () => this.playInDesktopApp(macroNode)
           }
         } : null,
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play folder from here',
+            content: t('ctx.playFolderFromHere'),
             onClick: async () => {
               if (!(await ensureAllUrlsPermission())) return
 
@@ -653,7 +654,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Edit (in sidebar)',
+            content: t('ctx.editSidebar'),
             onClick: () => {
               // open the macro in the side panel Macro tab
               this.changeTestCase(macroNode.fullPath).then(() => {
@@ -665,7 +666,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Edit (in IDE)',
+            content: t('ctx.editIde'),
             onClick: () => {
               this.onClickEditInIDE(macroNode.fullPath)
             }
@@ -678,7 +679,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Rename..',
+            content: t('ctx.renameDots'),
             onClick: () => {
               return getSaveTestCase().saveOrNot().then(() => {
                 this.setState({
@@ -693,7 +694,7 @@ class Files extends React.Component {
           type: MenuItemType.Button,
           disabled: !getLicenseService().canPerform(Feature.Edit),
           data: {
-            content: 'Duplicate..',
+            content: t('ctx.duplicate'),
             onClick: () => {
               return getSaveTestCase().saveOrNot().then(() => {
                 this.props.duplicateTestCase(macroNode)
@@ -704,7 +705,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Export as JSON',
+            content: t('ctx.exportJson'),
             onClick: () => {
               this.props.downloadMacroAsJson(macroNode.fullPath)
             }
@@ -713,7 +714,7 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Export as ZIP (json, img & csv)',
+            content: t('ctx.exportZip'),
             onClick: () => {
               this.props.downloadMacroAsZip(macroNode.fullPath)
             }
@@ -722,9 +723,9 @@ class Files extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Add shortcut to bookmarks bar',
+            content: t('ctx.bookmark'),
             onClick: () => {
-              const bookmarkTitle = window.prompt('Title for this bookmark', `#${macroNode.name}.rpa`)
+              const bookmarkTitle = window.prompt(t('files.bookmarkPrompt'), `#${macroNode.name}.rpa`)
               if (bookmarkTitle === null) return
 
               createBookmarkOnBar(toBookmarkData({
@@ -732,7 +733,7 @@ class Files extends React.Component {
                 path: macroNode.relativePath
               }))
               .then(() => {
-                message.success('successfully created bookmark!', 1.5)
+                message.success(t('files.bookmarkCreated'), 1.5)
               })
             }
           }
@@ -740,7 +741,7 @@ class Files extends React.Component {
         getStorageManager().isXFileMode() ? {
           type: MenuItemType.Button,
           data: {
-            content: 'Copy to Local Storage',
+            content: t('ctx.copyToLocal'),
             onClick: () => {
               getStorageManager().isStrategyTypeAvailable(StorageStrategyType.Browser)
               .then(() => {
@@ -753,7 +754,7 @@ class Files extends React.Component {
                   delete tcCopy.status
 
                   return macroStorage.write(tcCopy.name, tcCopy)
-                  .then(() => message.success('copied'))
+                  .then(() => message.success(t('files.copied')))
                 })
               })
               .catch(e => {
@@ -765,7 +766,7 @@ class Files extends React.Component {
         getStorageManager().isBrowserMode() ? {
           type: MenuItemType.Button,
           data: {
-            content: 'Copy to Macro Folder',
+            content: t('ctx.copyToMacroFolder'),
             onClick: () => {
               getStorageManager().isStrategyTypeAvailable(StorageStrategyType.XFile)
               .then(() => {
@@ -778,7 +779,7 @@ class Files extends React.Component {
                   delete tcCopy.status
 
                   return macroStorage.write(tcCopy.name, tcCopy)
-                  .then(() => message.success('copied'))
+                  .then(() => message.success(t('files.copied')))
                 })
               })
               .catch(e => {
@@ -796,26 +797,26 @@ class Files extends React.Component {
           type: MenuItemType.Button,
           disabled: !getLicenseService().canPerform(Feature.Edit),
           data: {
-            content: 'Delete',
+            content: t('common.delete'),
             onClick: () => {
               const go = () => {
                 return this.props.removeTestCase(macroNode.fullPath)
                   .then(() => {
-                    message.success('successfully deleted!', 1.5)
+                    message.success(t('files.deleted'), 1.5)
                   })
                   .catch(e => {
                     Modal.warning({
-                      title: 'Failed to delete',
+                      title: t('files.deleteFailed'),
                       content: e.message
                     })
                   })
               }
 
               Modal.confirm({
-                title: 'Sure to delete?',
-                content: `Do you really want to delete "${macroNode.name}"?`,
-                okText: 'Delete',
-                cancelText: 'Cancel',
+                title: t('files.deleteConfirmTitle'),
+                content: t('files.deleteConfirmBody', { name: macroNode.name }),
+                okText: t('files.deleteOk'),
+                cancelText: t('common.cancel'),
                 onOk: go,
                 onCancel: () => {}
               })
@@ -843,7 +844,7 @@ class Files extends React.Component {
           // macros + vision images + CSVs + screenshots in one ZIP
           // (the macros-only "Export All (JSON)" zip it replaced had little use)
           if (this.props.macros.length === 0) {
-            return message.error('No saved macros to export', 1.5)
+            return message.error(t('files.nothingToExport'), 1.5)
           }
 
           return Promise.resolve(this.props.runBackup())
@@ -853,13 +854,13 @@ class Files extends React.Component {
               : []
             message.success(
               parts.length
-                ? `Backup created: uivision_backup.zip (${parts.join(', ')}) — check your downloads`
-                : 'Backup created: uivision_backup.zip — check your downloads',
+                ? t('files.backupCreated', { parts: parts.join(', ') })
+                : t('files.backupCreatedPlain'),
               6
             )
           })
           .catch(e => {
-            message.error('Backup failed: ' + (e && e.message ? e.message : String(e)), 6)
+            message.error(t('files.backupFailed', { error: e && e.message ? e.message : String(e) }), 6)
           })
         }
 
@@ -879,21 +880,21 @@ class Files extends React.Component {
     const menuItems = [
       {
         key: 'new_macro_folder',
-        label: 'New Folder',
+        label: t('files.newFolder'),
         onClick: () => {
           onClickMenuItem({ key: 'new_macro_folder' })
         }
       },
       {
         key: 'export_all_backup',
-        label: 'Export All (Backup)',
+        label: t('files.exportBackup'),
         onClick: () => {
           onClickMenuItem({ key: 'export_all_backup' })
         }
       },
       {
         key: 'import_json',
-        label: 'Import JSON or ZIP',
+        label: t('files.importJsonZip'),
         onClick: () => {
           onClickMenuItem({ key: 'import_json' })
         }
@@ -906,9 +907,9 @@ class Files extends React.Component {
   renderRenameModal () {
     return (
       <Modal
-        title="Rename the macro as.."
-        okText="Save"
-        cancelText="Cancel"
+        title={t('files.renameTitle')}
+        okText={t('common.save')}
+        cancelText={t('common.cancel')}
         open={this.state.showRename}
         onOk={this.onClickRename}
         onCancel={this.onCancelRename}
@@ -919,7 +920,7 @@ class Files extends React.Component {
           value={this.state.rename}
           onKeyDown={e => { e.keyCode === 13 && this.onClickRename() }}
           onChange={this.onChangeRename}
-          placeholder="macro name"
+          placeholder={t('files.renamePlaceholder')}
           ref={el => { this.inputRenameTestCase = el }}
         />
       </Modal>
@@ -929,7 +930,7 @@ class Files extends React.Component {
   renderShowListAction () {
     return (
       <ResourceNotLoaded
-        name="Macro list"
+        name={t('files.macroList')}
         from={this.props.from}
         showList={() => {
           this.props.setFrom(RunBy.Manual)
@@ -944,7 +945,7 @@ class Files extends React.Component {
     }
 
     if (this.props.isPlaying && this.props.macros.length > config.performanceLimit.fileCount) {
-      return <div className="hidden-during-replay">{ M.contentHidden }</div>
+      return <div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div>
     }
 
     return (
@@ -967,7 +968,7 @@ class Files extends React.Component {
               <FolderAddOutlined  />   
           </Button>
           </Dropdown>
-          <Input.Search style={{ flex: 1 }} placeholder="search macro" value={ this.props.searchText } onChange={ e => this.props.setMacroQuery(e.target.value) } />
+          <Input.Search style={{ flex: 1 }} placeholder={t('files.searchPlaceholder')} value={ this.props.searchText } onChange={ e => this.props.setMacroQuery(e.target.value) } />
           {getStorageManager().isXFileMode() ? (
             // file mode: the tree only knows what the last listing saw —
             // files added, edited or renamed OUTSIDE Ui.Vision (an editor,
@@ -975,10 +976,10 @@ class Files extends React.Component {
             // icon next to the storage-mode picker.
             <Button
               shape="circle"
-              title="Reload the macro tree from the hard drive"
+              title={t('files.reloadTitle')}
               onClick={() => {
                 getStorageManager().emit(StorageManagerEvent.ForceReload)
-                message.info('reloaded from hard drive')
+                message.info(t('files.reloaded'))
               }}
             >
               <ReloadOutlined />

@@ -19,6 +19,7 @@ import { Column, Table as RcvTable } from "react-virtualized";
 import "react-virtualized/styles.css"; 
 
 import * as actions from '@/actions'
+import { t } from '@/i18n'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import { indentCreatedByCommand } from '@/common/command'
 import * as C from '@/common/constant'
@@ -332,13 +333,13 @@ class MacroTable extends React.Component {
             <div className="row-col index-col">
             </div>
             <div className="row-col command-col">
-              Command
+              {t('macro.colCommand')}
             </div>
             <div className="row-col target-col">
-              Target
+              {t('macro.colTarget')}
             </div>
             <div className="row-col value-col">
-              Value
+              {t('macro.colValue')}
             </div>
           </div>
         )
@@ -644,9 +645,9 @@ class MacroTable extends React.Component {
     }
 
     Modal.info({
-      title: 'Edit in sidebar',
-      content: 'This turns on Dev mode',
-      okText: 'Ok',
+      title: t('macro.editInSidebarTitle'),
+      content: t('macro.editInSidebarBody'),
+      okText: t('common.ok'),
       onOk: () => {
         this.props.updateConfig({ sidebarDevMode: true })
         // wait for the dev-mode panels (edit form) to mount
@@ -866,7 +867,7 @@ class MacroTable extends React.Component {
               key: 'cut',
               label: (
                 <>
-                  <span>Cut</span>
+                  <span>{t('macro.cut')}</span>
                   <span className="shortcut">{ctrlKey}X</span>
                 </>
               ),
@@ -876,7 +877,7 @@ class MacroTable extends React.Component {
               key: 'copy',
               label: (
                 <>
-                  <span>Copy</span>
+                  <span>{t('macro.copy')}</span>
                   <span className="shortcut">{ctrlKey}C</span>
                 </>
               ),
@@ -886,30 +887,30 @@ class MacroTable extends React.Component {
               key: 'paste',
               label: (
                 <>
-                  <span>Paste</span>
+                  <span>{t('macro.paste')}</span>
                   <span className="shortcut">{ctrlKey}V</span>
                 </>
               ),
               disabled: !canEdit || clipboard.commands.length === 0
             },
-            { key: 'delete', label: 'Delete', disabled: !canEdit },
+            { key: 'delete', label: t('common.delete'), disabled: !canEdit },
             { type: 'divider' },
-            { key: 'insert', label: 'Insert new line', disabled: !canEdit },
+            { key: 'insert', label: t('macro.insertNewLine'), disabled: !canEdit },
             {
               key: isBreakpoint ? 'remove_breakpoint' : 'add_breakpoint',
-              label: isBreakpoint ? 'Remove breakpoint' : 'Add breakpoint'
+              label: isBreakpoint ? t('macro.removeBreakpoint') : t('macro.addBreakpoint')
             },
             { type: 'divider' },
-            { key: 'run_line', label: 'Execute this command' },
-            { key: 'play_from_here_keep_variables', label: 'Play from here and keep variables' },
-            { key: 'play_to_here', label: 'Play to this point' },
+            { key: 'run_line', label: t('macro.executeCmd') },
+            { key: 'play_from_here_keep_variables', label: t('macro.playFromHere') },
+            { key: 'play_to_here', label: t('macro.playToHere') },
             { type: 'divider' },
             // the source view is a dev-mode feature (see macro/index.js)
             ...(this.props.config.sidebarDevMode
-              ? [{ key: 'jump_to_source_code', label: 'Jump to source' }]
+              ? [{ key: 'jump_to_source_code', label: t('macro.jumpToSource') }]
               : []),
-            { key: 'edit_in_sidebar', label: 'Edit (in sidebar)' },
-            { key: 'edit_in_ide', label: 'Edit (in IDE)' }
+            { key: 'edit_in_sidebar', label: t('ctx.editSidebar') },
+            { key: 'edit_in_ide', label: t('ctx.editIde') }
           ]}
         />
       </div>
@@ -999,19 +1000,19 @@ class MacroTable extends React.Component {
             <Column
               // headerRenderer={this.headerRenderer}
               dataKey="cmd"
-              label="Command"
+              label={t('macro.colCommand')}
               width={columnWidths.cmd * (tableWidth + 50)  * headerWidthPatchFactor}
               maxWidth={ 170 } 
             />  
             <Column
               // headerRenderer={this.headerRenderer}
               dataKey="target"
-              label="Target"
+              label={t('macro.colTarget')}
               width={columnWidths.target * (tableWidth + 50) * headerWidthPatchFactor}
             />  
             <Column
               dataKey="value"
-              label="Value"
+              label={t('macro.colValue')}
               width={columnWidths.value * (tableWidth + 50) * headerWidthPatchFactor}
             />
           </RcvTable>
@@ -1022,9 +1023,9 @@ class MacroTable extends React.Component {
  
   renderNormalTable (dataSource) {
     const columns = [
-      { title: 'Command',  dataIndex: 'cmd',      key: 'cmd',     width: 130 },
-      { title: 'Target',   dataIndex: 'target',   key: 'target',  width: 190 },
-      { title: 'Value',    dataIndex: 'value',    key: 'value' }
+      { title: t('macro.colCommand'),  dataIndex: 'cmd',      key: 'cmd',     width: 130 },
+      { title: t('macro.colTarget'),   dataIndex: 'target',   key: 'target',  width: 190 },
+      { title: t('macro.colValue'),    dataIndex: 'value',    key: 'value' }
     ]
 
     const tableConfig = {

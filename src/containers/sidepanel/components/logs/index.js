@@ -16,6 +16,7 @@ import { editorSelectedCommand, getShouldLoadResources, isPlaying } from '@/reco
 import { StorageManagerEvent, getStorageManager } from '@/services/storage'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
 import config from '@/config'
+import { t } from '@/i18n'
 import { ResourceNotLoaded } from '@/containers/common/resource_not_loaded'
 import { RunBy } from '@/reducers/state'
 import { CsvList } from '@/containers/dashboard/bottom/csv_list'
@@ -65,7 +66,7 @@ class DataTab extends React.Component {
     csvStorage.remove(csv.name)
     .then(() => this.props.listCSV())
     .then(() => {
-      message.success(`successfully deleted`)
+      message.success(t('data.deleted'))
       this.props.addLog('info', `${csv.name} deleted`)
     })
   }
@@ -91,7 +92,7 @@ class DataTab extends React.Component {
     .getVisionStorage()
     .rename(oldName, ensureExtName('.png', newName))
     .then(() => {
-      message.success('Successfully renamed')
+      message.success(t('data.renamed'))
       this.props.listVisions()
     })
     .catch(e => {
@@ -119,7 +120,7 @@ class DataTab extends React.Component {
         .exists(name)
         .then(result => {
           if (result) {
-            message.error(`'${name}' already exists`)
+            message.error(t('data.alreadyExists', { name }))
           }
           return !result
         })
@@ -134,14 +135,14 @@ class DataTab extends React.Component {
 
   deleteVision = (name) => {
     return Modal.confirm({
-      title: 'Sure to delete?',
-      okText: 'Delete',
+      title: t('data.deleteConfirmTitle'),
+      okText: t('data.deleteOk'),
       onOk: () => {
         return getStorageManager()
         .getVisionStorage()
         .remove(name)
         .then(() => {
-          message.success('Successfully deleted')
+          message.success(t('data.deleted'))
           this.props.listVisions()
         })
         .catch(e => {
@@ -169,7 +170,7 @@ class DataTab extends React.Component {
     })()
 
     if (!selectedCmdIsVisualSearch) {
-      return message.error(`Image names can only be added to the target box if a vision related command is selected`)
+      return message.error(t('data.onlyVisionTarget'))
     }
 
     this.props.updateSelectedCommand({ target: filePath })
@@ -240,7 +241,7 @@ class DataTab extends React.Component {
     if (!this.props.shouldLoadResources) {
       return (
         <ResourceNotLoaded
-          name="CSV list"
+          name={t('data.csvList')}
           from={this.props.from}
           showList={() => {
             this.props.setFrom(RunBy.Manual)
@@ -250,7 +251,7 @@ class DataTab extends React.Component {
     }
 
     if (this.props.isPlaying && this.props.csvs.length > config.performanceLimit.fileCount) {
-      return <div className="hidden-during-replay">{ M.contentHidden }</div>
+      return <div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div>
     }
 
     return (
@@ -269,7 +270,7 @@ class DataTab extends React.Component {
     if (!this.props.shouldLoadResources) {
       return (
         <ResourceNotLoaded
-          name="Image list"
+          name={t('data.imageList')}
           from={this.props.from}
           showList={() => {
             this.props.setFrom(RunBy.Manual)
@@ -279,7 +280,7 @@ class DataTab extends React.Component {
     }
 
     if (this.props.isPlaying && this.props.visions.length > config.performanceLimit.fileCount) {
-      return <div className="hidden-during-replay">{ M.contentHidden }</div>
+      return <div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div>
     }
 
     if (!this.state.intersectRoot) {
@@ -290,11 +291,11 @@ class DataTab extends React.Component {
       <div className="vision-content">
         <div className="vision-search-row">
           <Input.Search
-            placeholder="Search image"
+            placeholder={t('data.searchImage')}
             size="small"
             onChange={e => this.setState({ searchImageText: e.target.value })}
           />
-          <a className="more-info" target="_blank" href="https://go.ui.vision/?help=visual">Info</a>
+          <a className="more-info" target="_blank" href="https://go.ui.vision/?help=visual">{t('data.info')}</a>
         </div>
         <VisionList
           visions={this.props.visions}
@@ -322,23 +323,23 @@ class DataTab extends React.Component {
           items={[
             {
               key: 'Logs',
-              label: 'Logs',
+              label: t('data.logs'),
               children: <LogList />
             },
             {
               key: 'Screenshots',
-              label: this.prefixHardDisk('Shots'),
+              label: this.prefixHardDisk(t('data.shots')),
               children: this.renderScreenshots()
             },
             {
               // key stays 'CSV' — ui.dataTab and the bottom bar switch on it
               key: 'CSV',
-              label: this.prefixHardDisk('CSV/TXT'),
+              label: this.prefixHardDisk(t('data.csv')),
               children: this.renderCSV()
             },
             {
               key: 'Vision',
-              label: this.prefixHardDisk('👁Visual'),
+              label: this.prefixHardDisk(t('data.visual')),
               children: this.renderVision()
             }
           ]}

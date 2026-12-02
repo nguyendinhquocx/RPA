@@ -9,6 +9,7 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import * as C from '@/common/constant'
 import getSaveTestCase from '@/components/save_test_case'
 import { hasUnsavedMacro, isScriptMacroView } from '@/recomputed'
+import { t } from '@/i18n'
 
 // Title row of the Macro tab: name of the loaded macro, an "unsaved" dot,
 // and rename-on-click. The status bar can't serve this purpose — it swaps
@@ -27,7 +28,7 @@ class MacroHeader extends React.Component {
 
   getName () {
     const src = this.getSrc()
-    return src && src.name && src.name.length ? src.name : 'Untitled'
+    return src && src.name && src.name.length ? src.name : t('status.untitled')
   }
 
   canRename () {
@@ -70,7 +71,7 @@ class MacroHeader extends React.Component {
 
     this.props.renameTestCase(newName, src.id)
       .then(() => {
-        message.success('successfully renamed!', 1.5)
+        message.success(t('files.renameSuccess'), 1.5)
         this.onCancelRename()
       })
       .catch((e) => {
@@ -86,13 +87,13 @@ class MacroHeader extends React.Component {
     // a parse error pins the view to source until fixed — otherwise the
     // broken edits would be dropped silently (same rule as the IDE)
     if (value !== 'source_view' && this.props.sourceErrMsg) {
-      message.error('Please fix the error in the source first', 1.5)
+      message.error(t('macro.fixSourceFirst'), 1.5)
       return
     }
     // the JSON source view does not carry the Script field — editing a
     // script macro there would silently drop the program on save
     if (value === 'source_view' && typeof this.props.editing.script === 'string') {
-      message.info('JS script macros are edited in the JS view', 2)
+      message.info(t('macro.scriptInView'), 2)
       return
     }
     this.props.setEditorActiveTab(value)
@@ -127,12 +128,12 @@ class MacroHeader extends React.Component {
       <div className="macro-header">
         <span
           className="macro-header-name"
-          title={this.canRename() ? `${name} — click to rename` : name}
+          title={this.canRename() ? t('macro.clickToRename', { name }) : name}
           onClick={this.onClickName}
         >
           {name}
           {this.props.hasUnsaved ? (
-            <span className="unsaved-dot" title="Unsaved changes" />
+            <span className="unsaved-dot" title={t('macro.unsavedDot')} />
           ) : null}
           {this.canRename() ? <EditOutlined className="rename-icon" /> : null}
         </span>
@@ -143,8 +144,8 @@ class MacroHeader extends React.Component {
             value={activeView}
             onChange={this.onChangeView}
             options={[
-              { label: 'Table', value: 'table_view' },
-              { label: 'Source', value: 'source_view' }
+              { label: t('macro.viewTable'), value: 'table_view' },
+              { label: t('macro.viewSource'), value: 'source_view' }
             ]}
           />
         ) : null}
@@ -155,12 +156,12 @@ class MacroHeader extends React.Component {
           onChange={this.onToggleDevMode}
           checkedChildren="Dev"
           unCheckedChildren="Dev"
-          title="Developer mode: command editor, source view, logs & variables"
+          title={t('macro.devTitle')}
         />
         <Modal
-          title="Rename the macro as.."
-          okText="Save"
-          cancelText="Cancel"
+          title={t('files.renameTitle')}
+          okText={t('common.save')}
+          cancelText={t('common.cancel')}
           open={this.state.showRename}
           onOk={this.onConfirmRename}
           onCancel={this.onCancelRename}
@@ -171,7 +172,7 @@ class MacroHeader extends React.Component {
             value={this.state.rename}
             onKeyDown={(e) => { e.keyCode === 13 && this.onConfirmRename() }}
             onChange={(e) => this.setState({ rename: e.target.value })}
-            placeholder="macro name"
+            placeholder={t('files.renamePlaceholder')}
             ref={this.inputRef}
           />
         </Modal>

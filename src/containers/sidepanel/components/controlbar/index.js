@@ -23,6 +23,7 @@ import { getActiveNonExtensionTab, getActiveWebTab } from '@/common/tab_utils'
 import { goUivUrl } from '@/common/uiv_link'
 import { ensureAllUrlsPermission } from '@/common/firefox_permission'
 import { isScriptPaused, isScriptRunning, onScriptEvent, pauseScript, resumeScript, runScript, stopScript } from '@/modules/script_runner'
+import { t } from '@/i18n'
 import './controlbar.scss'
 import csIpc from '@/common/ipc/ipc_cs'
 
@@ -84,7 +85,7 @@ class Controls extends React.Component {
   playCurrentScript = () => {
     if (this.state.scriptStatus !== 'stopped') return
     const reportStartFailure = (e) => {
-      const msg = `Script failed to start: ${(e && e.message) || e}`
+      const msg = t('files.scriptStartFailed', { error: (e && e.message) || e })
       message.error(msg, 3)
       try { this.props.addLog('error', msg) } catch (e2) { /* log unavailable */ }
       console.error('JS script start failure', e)
@@ -201,26 +202,26 @@ class Controls extends React.Component {
           <div className='action-button-container'>
             <Button type="primary" disabled={this.state.scriptStatus !== 'stopped' || this.props.player.status === C.PLAYER_STATUS.PLAYING || this.props.player.status === C.PLAYER_STATUS.PAUSED || this.props.status === C.APP_STATUS.RECORDER } onClick={() => this.playCurrentMacro(false)} >
               <FontAwesomeIcon icon={faCirclePlay} />
-              <span> Play</span>
+              <span> {t('controlbar.play')}</span>
             </Button>
             {this.state.scriptStatus === 'paused' || this.props.player.status === C.PLAYER_STATUS.PAUSED ? (
               <Button
                 type="primary"
-                title="Resume"
+                title={t('controlbar.resumeTitle')}
                 onClick={() => {
                   if (this.state.scriptStatus === 'paused') return resumeScript()
                   this.getPlayer().resume()
                 }}
               >
                 <FontAwesomeIcon icon={faCirclePlay} />
-                <span> Resume</span>
+                <span> {t('controlbar.resume')}</span>
               </Button>
             ) : (
               // scripts pause at the next line change (a bridge command that
               // is mid-run finishes first)
               <Button
                 className="icon-only"
-                title={this.state.scriptStatus === 'running' ? 'Pause at the next script line' : 'Pause'}
+                title={this.state.scriptStatus === 'running' ? t('controlbar.pauseTitleScript') : t('controlbar.pauseTitle')}
                 disabled={this.state.scriptStatus !== 'running' && this.props.player.status !== C.PLAYER_STATUS.PLAYING}
                 onClick={() => {
                   if (this.state.scriptStatus === 'running') return pauseScript()
@@ -232,7 +233,8 @@ class Controls extends React.Component {
             )}
             <Button
               className="icon-only"
-              title="Stop"
+              title={t('controlbar.stopTitle')}
+              aria-label={t('controlbar.stopTitle')}
               disabled={this.state.scriptStatus === 'stopped' && this.props.player.status === C.PLAYER_STATUS.STOPPED}
               onClick={() => {
                 if (this.state.scriptStatus !== 'stopped') return stopScript()
@@ -248,21 +250,19 @@ class Controls extends React.Component {
               content={
                 <div className="interface-hint">
                   <p>
-                    Side Panel or IDE window — use whichever you like, your
-                    macros are the same in both. Pick which one opens by
-                    default in <strong>Settings &gt; General</strong>.
+                    {t('hint.text')}{' '}<strong>{t('hint.settingsGeneral')}</strong>.
                   </p>
                   <Button size="small" type="primary" onClick={this.dismissInterfaceHint}>
-                    Got it
+                    {t('hint.gotIt')}
                   </Button>
                 </div>
               }
             >
-              <Button className="icon-only" title="Open IDE window – same features as the sidebar, in a classic window layout" disabled={this.props.player.status === C.PLAYER_STATUS.PLAYING} onClick={this.onClickOpenIde}>
+              <Button className="icon-only" title={t('controlbar.openIdeTitle')} disabled={this.props.player.status === C.PLAYER_STATUS.PLAYING} onClick={this.onClickOpenIde}>
                 <FontAwesomeIcon icon={faWindowRestore} />
               </Button>
             </Popover>
-            <Button disabled={this.props.player.status === C.PLAYER_STATUS.PLAYING} title="Settings" onClick={() => openSettings()} shape="circle" >
+            <Button disabled={this.props.player.status === C.PLAYER_STATUS.PLAYING} title={t('controlbar.settingsTitle')} onClick={() => openSettings()} shape="circle" >
               <SettingOutlined />
             </Button>
           </div>
@@ -274,10 +274,10 @@ class Controls extends React.Component {
               // browser's connection apart. Highly visible on purpose.
               <span
                 className="mcp-bridge-badge"
-                title={`An MCP client is connected to this browser via the MCP bridge as "${this.props.mcpBridgeLabel}" — manage it in Settings > AI`}
+                title={t('bridgeBadge.title', { label: this.props.mcpBridgeLabel })}
                 onClick={() => openSettings('ai')}
               >
-                MCP: {this.props.mcpBridgeLabel}
+                {t('mcp.connectedLabel', { label: this.props.mcpBridgeLabel })}
               </span>
             ) : (
               <>

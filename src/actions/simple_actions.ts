@@ -5,6 +5,7 @@ import scrollIntoView from 'scroll-into-view-if-needed'
 import { objMap, until, pathsInNodeList, addInBetween, setIn, ancestorsInNodesList, updateIn, safeUpdateIn, normalizeHtmlId, flatternTree, flatten, findNodeInTree, findNodeInForest, nodeByOffset, getExtName, resolvePath, clone } from '@/common/ts_utils'
 import { EntryNode, StandardStorage } from '@/services/storage/std/standard_storage'
 import { getStorageManager, StorageStrategyType, StorageManagerEvent } from '@/services/storage'
+import { t } from '@/i18n'
 import { compose } from '@/common/ts_utils'
 import { prompt } from '@/components/prompt'
 import log from '@/common/log'
@@ -173,14 +174,14 @@ export const ActionFactories = {
 
       return prompt({
         width: 400,
-        title: 'Create folder as..',
+        title: t('simpleActions.createFolderTitle'),
         message: '',
         value: '',
-        placeholder: 'Folder name',
+        placeholder: t('simpleActions.folderNamePlaceholder'),
         selectionStart: 0,
         selectionEnd: 0,
-        okText: 'Create',
-        cancelText: 'Cancel',
+        okText: t('common.create'),
+        cancelText: t('common.cancel'),
         onCancel: () => Promise.resolve(true),
         onOk: (newName: string) => {
           const newFullPath = path.join(parentDir, sanitizeFileName(newName))
@@ -188,7 +189,7 @@ export const ActionFactories = {
           return macroStorage.directoryExists(newFullPath)
           .then(exists => {
             if (exists) {
-              const msg = `'${newName}' already exists`
+              const msg = t('simpleActions.alreadyExists', { name: newName })
               message.error(msg)
               throw new Error(msg)
             }
@@ -198,7 +199,7 @@ export const ActionFactories = {
             )
             .then(
               () => {
-                message.success(`Created folder '${newName}'`)
+                message.success(t('simpleActions.folderCreated', { name: newName }))
 
                 checkNodeShowUp({
                   getState,
@@ -212,7 +213,7 @@ export const ActionFactories = {
               },
               (e) => {
                 log.error(e)
-                const msg = 'Failed to create folder: ' + e.message
+                const msg = t('simpleActions.createFolderFailed', { error: e.message })
                 message.error(msg)
                 throw new Error(msg)
               }
@@ -227,13 +228,13 @@ export const ActionFactories = {
       const { dir }      = options
       const macroStorage = getStorageManager().getMacroStorage()
 
-      if (confirm(`Sure to delete ${dir} and all its content?`)) {
+      if (confirm(t('simpleActions.deleteFolderConfirm', { dir }))) {
         return macroStorage.remove(dir, true)
         .catch((e: Error) => {
           Modal.warn({
-            title:   'Failed to delete folder',
+            title:   t('simpleActions.deleteFolderFailed'),
             content: e.message.split('\n').map(str => React.createElement('li', null, str)),
-            okText:  'OK'
+            okText:  t('common.ok')
           })
         })
       }
@@ -263,14 +264,14 @@ export const ActionFactories = {
 
       return prompt({
         width: 400,
-        title: 'Rename the folder as..',
+        title: t('simpleActions.renameFolderTitle'),
         message: '',
         value: folderName,
-        placeholder: 'Folder name',
+        placeholder: t('simpleActions.folderNamePlaceholder'),
         selectionStart: 0,
         selectionEnd: folderName.length,
-        okText: 'Rename',
-        cancelText: 'Cancel',
+        okText: t('common.rename'),
+        cancelText: t('common.cancel'),
         onCancel: () => Promise.resolve(true),
         onOk: (newName: string) => {
           const newFullPath = path.join(parentDir, sanitizeFileName(newName))
@@ -278,7 +279,7 @@ export const ActionFactories = {
           return macroStorage.directoryExists(newFullPath)
           .then(exists => {
             if (exists) {
-              const msg = `'${newName}' already exists`
+              const msg = t('simpleActions.alreadyExists', { name: newName })
               message.error(msg)
               throw new Error(msg)
             }
@@ -286,7 +287,7 @@ export const ActionFactories = {
             return macroStorage.moveDirectory(dirFullPath, newFullPath)
             .then(
               () => {
-                message.success(`Renamed to '${newName}'`)
+                message.success(t('simpleActions.folderRenamed', { name: newName }))
 
                 checkNodeShowUp({
                   getState,
@@ -303,7 +304,7 @@ export const ActionFactories = {
               },
               (e) => {
                 log.error(e)
-                const msg = 'Failed to rename: ' + e.message
+                const msg = t('simpleActions.renameFailed', { error: e.message })
                 message.error(msg)
                 throw new Error(msg)
               }
@@ -322,14 +323,14 @@ export const ActionFactories = {
 
       return prompt({
         width: 400,
-        title: 'Create new macro as..',
+        title: t('simpleActions.createMacroTitle'),
         message: '',
         value: '',
-        placeholder: 'Macro name',
+        placeholder: t('simpleActions.macroNamePlaceholder'),
         selectionStart: 0,
         selectionEnd: 0,
-        okText: 'Confirm',
-        cancelText: 'Cancel',
+        okText: t('common.confirm'),
+        cancelText: t('common.cancel'),
         onCancel: () => Promise.resolve(true),
         onOk: (macroName: string) => {
           // A new macro is always a JS script macro — .js name suffix (drives
@@ -348,7 +349,7 @@ export const ActionFactories = {
           return macroStorage.fileExists(fullPath)
           .then(exists => {
             if (exists) {
-              const msg = `'${finalName}' already exists`
+              const msg = t('simpleActions.alreadyExists', { name: finalName })
               message.error(msg)
               throw new Error(msg)
             }
@@ -362,7 +363,7 @@ export const ActionFactories = {
             })
             .then(
               () => {
-                message.success(`Created macro '${finalName}'`)
+                message.success(t('simpleActions.macroCreated', { name: finalName }))
 
                 checkNodeShowUp({
                   getState,
@@ -375,7 +376,7 @@ export const ActionFactories = {
               },
               (e: Error) => {
                 log.error(e)
-                const msg = 'Failed to create macro: ' + e.message
+                const msg = t('simpleActions.createMacroFailed', { error: e.message })
                 message.error(msg)
                 throw new Error(msg)
               }
@@ -525,14 +526,14 @@ export const ActionFactories = {
       .then(newMacroName => {
         return prompt({
           width: 400,
-          title: 'Duplicate macro as..',
+          title: t('simpleActions.duplicateTitle'),
           message: '',
           value: newMacroName,
-          placeholder: 'Macro name',
+          placeholder: t('simpleActions.macroNamePlaceholder'),
           selectionStart: 0,
           selectionEnd: newMacroName.length,
-          okText: 'Duplicate',
-          cancelText: 'Cancel',
+          okText: t('simpleActions.duplicateOk'),
+          cancelText: t('common.cancel'),
           onCancel: () => Promise.resolve(true),
           onOk: (macroName: string) => {
             const fullPath = macroStorage.filePath(
@@ -542,7 +543,7 @@ export const ActionFactories = {
             return macroStorage.fileExists(fullPath)
             .then(exists => {
               if (exists) {
-                const msg = `'${macroName}' already exists`
+                const msg = t('simpleActions.alreadyExists', { name: macroName })
                 message.error(msg)
                 throw new Error(msg)
               }
@@ -550,7 +551,7 @@ export const ActionFactories = {
               return macroStorage.copy(macro.fullPath, fullPath, false, false)
               .then(
                 () => {
-                  message.success(`Successfully duplicated as '${macroName}'`)
+                  message.success(t('simpleActions.duplicated', { name: macroName }))
 
                   // Note: need to wait until it's reflected in redux
                   checkNodeShowUp({
@@ -564,7 +565,7 @@ export const ActionFactories = {
                 },
                 (e: Error) => {
                   log.error(e)
-                  const msg = 'Failed to duplicate macro: ' + e.message
+                  const msg = t('simpleActions.duplicateFailed', { error: e.message })
                   message.error(msg)
                   throw new Error(msg)
                 }
@@ -602,14 +603,14 @@ export const ActionFactories = {
       .then(newImageName => {
         return prompt({
           width: 400,
-          title: 'Duplicate vision image as..',
+          title: t('simpleActions.duplicateImageTitle'),
           message: '',
           value: newImageName,
-          placeholder: 'Macro name',
+          placeholder: t('simpleActions.macroNamePlaceholder'),
           selectionStart: 0,
           selectionEnd: newImageName.length,
-          okText: 'Duplicate',
-          cancelText: 'Cancel',
+          okText: t('simpleActions.duplicateOk'),
+          cancelText: t('common.cancel'),
           onCancel: () => Promise.resolve(true),
           onOk: (finalImageName: string) => {
             const fullPath = visionStorage.filePath(
@@ -619,7 +620,7 @@ export const ActionFactories = {
             return visionStorage.fileExists(fullPath)
             .then(exists => {
               if (exists) {
-                const msg = `'${finalImageName}' already exists`
+                const msg = t('simpleActions.alreadyExists', { name: finalImageName })
                 message.error(msg)
                 throw new Error(msg)
               }
@@ -627,13 +628,13 @@ export const ActionFactories = {
               return visionStorage.copy(imageName, fullPath, false, false)
               .then(
                 () => {
-                  message.success(`Successfully duplicated as '${finalImageName}'`)
+                  message.success(t('simpleActions.imageDuplicated', { name: finalImageName }))
                   dispatch(listVisions())
                   return true
                 },
                 (e: Error) => {
                   log.error(e)
-                  const msg = 'Failed to duplicate vision image: ' + e.message
+                  const msg = t('simpleActions.imageDuplicateFailed', { error: e.message })
                   message.error(msg)
                   throw new Error(msg)
                 }
@@ -759,7 +760,7 @@ export const ActionFactories = {
         ? () => Promise.resolve(true)
         : () => {
             return getSaveTestCase({ dispatch, getState }).saveOrNot({
-              cancelText: 'Cancel'
+              cancelText: t('common.cancel')
             })
           }
 
@@ -795,7 +796,7 @@ export const ActionFactories = {
         ? () => Promise.resolve(true)
         : () => {
             return getSaveTestCase({ dispatch, getState }).saveOrNot({
-              cancelText: 'Cancel'
+              cancelText: t('common.cancel')
             })
           }
 
@@ -861,8 +862,8 @@ export const ActionFactories = {
 
         return prompt({
           width: 400,
-          title: 'Export as zip instead?',
-          message: 'This macro contains images/csv.\nDo you want to use the ZIP export option instead?',
+          title: t('simpleActions.exportZipTitle'),
+          message: t('simpleActions.exportZipBody'),
           noInput: true,
           closable: false,
           okText: 'ZIP',
@@ -1119,10 +1120,7 @@ export const ActionFactories = {
           )
           .then(({ passCount, failCount, failTcs }: any) => {
             message.info(
-              [
-                `${passCount} macro${passCount > 1 ? 's' : ''} imported!`,
-                `${failList.length + failCount} macro${(failList.length + failCount) > 1 ? 's' : ''} failed!`
-              ].join(', '),
+              t('simpleActions.importSummary', { pass: passCount, fail: failList.length + failCount }),
               3
             )
 

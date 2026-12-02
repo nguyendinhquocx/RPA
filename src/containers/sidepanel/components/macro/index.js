@@ -5,6 +5,7 @@ import { bindActionCreators } from 'redux'
 
 import * as actions from '@/actions'
 import { store } from '@/redux'
+import { t } from '@/i18n'
 import { isJsFirstMode, isScriptMacroEditing, isScriptMacroView } from '@/recomputed'
 import './macro.scss'
 import MacroHeader from './macro_header'
@@ -61,14 +62,14 @@ class Macro extends React.Component {
   renderEmptyCta () {
     return (
       <div className="macro-empty-cta">
-        <p className="cta-title">No macro loaded</p>
+        <p className="cta-title">{t('macro.emptyTitle')}</p>
         <p className="cta-text">
-          Describe what you want in AI Chat — the AI builds the macro, runs it and fixes it until it works.
+          {t('macro.emptyText')}
         </p>
         <Button type="primary" onClick={() => this.props.updateUI({ sidebarTab: 'AiChat' })}>
-          Open AI Chat ✨
+          {t('macro.emptyOpenChat')}
         </Button>
-        <p className="cta-alt">…or pick an existing macro in the Files tab</p>
+        <p className="cta-alt">{t('macro.emptyAlt')}</p>
       </div>
     )
   }

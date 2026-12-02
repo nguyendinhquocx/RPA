@@ -1,4 +1,5 @@
 import { Button, Modal, message } from 'antd'
+import { t } from '@/i18n'
 import { prompt } from '@/components/prompt'
 import { DownOutlined, UpOutlined } from '@ant-design/icons'
 import React from 'react'
@@ -246,7 +247,7 @@ const scopeBadge = (scope) => {
     <FontAwesomeIcon
       icon={onDesktop ? faDesktop : faWindowMaximize}
       className={`script-scope-badge script-scope-${scope}`}
-      title={onDesktop ? 'Searches the SCREEN (desktop scope)' : 'Searches the browser page'}
+      title={onDesktop ? t('scriptView.scopeDesktop') : t('scriptView.scopeBrowser')}
     />
   )
 }
@@ -762,10 +763,10 @@ class ScriptView extends React.Component {
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(removeSource, () => {
-        message.info('Clipboard blocked — use Ctrl+C / Ctrl+X', 2)
+        message.info(t('scriptView.clipboardBlocked'), 2)
       })
     } else {
-      message.info('Clipboard unavailable — use Ctrl+C / Ctrl+X', 2)
+      message.info(t('scriptView.clipboardUnavailable'), 2)
     }
   }
 
@@ -773,10 +774,10 @@ class ScriptView extends React.Component {
     if (navigator.clipboard && navigator.clipboard.readText) {
       navigator.clipboard.readText().then(
         (text) => { this.editor.replaceSelection(text); this.editor.focus() },
-        () => { message.info('Clipboard read blocked — press Ctrl+V instead', 2.5) }
+        () => { message.info(t('scriptView.clipboardReadBlocked'), 2.5) }
       )
     } else {
-      message.info('Clipboard unavailable — press Ctrl+V instead', 2.5)
+      message.info(t('scriptView.clipboardReadUnavailable'), 2.5)
     }
   }
 
@@ -800,7 +801,7 @@ class ScriptView extends React.Component {
   // numbers (highlight, errors) still match the editor
   ctxRunLine = (line) => {
     const text = this.editor.getLine(line) || ''
-    if (!text.trim()) return message.info('Nothing to run on this line', 1.5)
+    if (!text.trim()) return message.info(t('scriptView.nothingToRun'), 1.5)
     this.startScript('\n'.repeat(line) + text, { keepVars: true })
   }
 
@@ -855,11 +856,11 @@ class ScriptView extends React.Component {
 
     // easy to hit by accident, and it discards everything — always confirm
     Modal.confirm({
-      title: 'Discard unsaved changes?',
-      content: `This undoes all unsaved changes in macro "${this.getMacroName()}".`,
-      okText: 'Discard',
+      title: t('scriptView.discardTitle'),
+      content: t('macro.discardBody', { name: this.getMacroName() }),
+      okText: t('scriptView.discardOk'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep editing',
+      cancelText: t('scriptView.keepEditing'),
       onOk: () => {
         // re-load the saved version; componentDidUpdate syncs the editor
         this.props.editTestCase(src.id)
@@ -895,7 +896,7 @@ class ScriptView extends React.Component {
     const line = this.editor.getLine(lineNo) || ''
     const found = resolveFinderOnLine(line, () => this.editor.getValue())
     if (!found) {
-      message.info("Put the cursor on a line that finds something — a uiv finder or click/move, or a wrapper around one, with a literal string ('...') as the target", 3.5)
+      message.info(t('scriptView.cursorOnFinderLine'), 3.5)
       return
     }
     const { kind, opts } = found
@@ -904,8 +905,8 @@ class ScriptView extends React.Component {
       // the line's target is a variable the script does not resolve to a
       // string — ask, rather than pretending there is no finder here
       target = await prompt({
-        title: 'Find: value needed',
-        message: `The target on this line is the variable '${found.targetVar}', whose value the editor cannot work out. Enter the value to test with:`,
+        title: t('scriptView.findValueNeeded'),
+        message: t('scriptView.findValueBody', { name: found.targetVar }),
         value: ''
       })
       if (target == null || !String(target).trim()) return
@@ -914,7 +915,7 @@ class ScriptView extends React.Component {
     if (kind === 'ai') {
       // heads-up, not a refusal: unlike the free finders this probe is a real
       // (billed) model call, and its answer is fresh each run
-      message.info('Testing uiv.ai.find — one real model call…', 2)
+      message.info(t('scriptView.testingAiFind'), 2)
     }
     const onDesktop = opts.scope === 'desktop'
 
@@ -925,7 +926,7 @@ class ScriptView extends React.Component {
     try {
       const r = await probeFind(kind, target, opts)
       if (!r.ok) {
-        message.error(`Find: ${r.error}`, 3)
+        message.error(t('scriptView.findError', { error: r.error }), 3)
       } else if (r.count === 0) {
         message.warning(
           `Find: no matches for ${kind}('${target}')` +
@@ -936,9 +937,9 @@ class ScriptView extends React.Component {
       } else if (onDesktop) {
         // a screen search cannot be flashed inside the page — the matches are
         // drawn on the capture itself, in the desktop screenshot viewer
-        message.success(`Find: ${r.count} match(es) on the SCREEN — shown on the screenshot`, 2.5)
+        message.success(t('scriptView.findScreenMatches', { count: r.count }), 2.5)
       } else {
-        message.success(`Find: ${r.count} match(es) — highlighted on the page`, 2)
+        message.success(t('scriptView.findPageMatches', { count: r.count }), 2)
       }
     } finally {
       this.editor.removeLineClass(lineNo, 'background', 'script-find-line')
@@ -990,13 +991,13 @@ class ScriptView extends React.Component {
       // empty line: a whole ready-to-run statement right here
       this.editor.replaceSelection(statement)
       this.editor.focus()
-      message.success(`${label} inserted`, 1.5)
+      message.success(t('scriptView.inserted', { label }), 1.5)
     } else {
       // non-empty line: never garble it — the picked expression lands as a
       // "// →" comment on the line below (replacing a previous one there)
       this.writeCommentBelow(cur.line, expression)
       this.editor.focus()
-      message.success(`${label} added as a comment below the line`, 2)
+      message.success(t('scriptView.addedAsComment', { label }), 2)
     }
   }
 
@@ -1040,7 +1041,7 @@ class ScriptView extends React.Component {
       const finalName = await this.props.renameVisionImage(res.fileName, false)
       if (finalName) this.insertFinderSnippet('image', finalName, 'Image', onDesktop)
     } catch (e) {
-      message.error(`Select image: ${(e && e.message) || e}`, 2.5)
+      message.error(t('scriptView.selectImageError', { error: (e && e.message) || e }), 2.5)
     } finally {
       if (this.state.captureCountdown != null) this.setState({ captureCountdown: null })
     }
@@ -1250,10 +1251,10 @@ class ScriptView extends React.Component {
   // in both places meant the same sentence twice on a narrow panel.
   renderStatusHint () {
     if (this.state.scriptStatus === 'paused') {
-      return 'Paused — resume or stop with the play controls'
+      return t('scriptView.pausedHint')
     }
     if (this.state.running) return ''
-    return "JavaScript - type 'uiv.' for the command list"
+    return t('scriptView.idleHint')
   }
 
   toggleTools = () => {
@@ -1348,7 +1349,7 @@ class ScriptView extends React.Component {
       } else if (attempt < 8) {
         setTimeout(() => tryScroll(attempt + 1), 250)
       } else {
-        message.info(`'${file}' is not in the Visual list`, 2.5)
+        message.info(t('scriptView.notInVisualList', { file }), 2.5)
       }
     }
     setTimeout(() => tryScroll(0), 200)
@@ -1377,20 +1378,20 @@ class ScriptView extends React.Component {
       ? (lf.minScore != null ? lf.minScore : (this.props.config.defaultVisionSearchConfidence || 0.6))
       : null
     const findLabel = !lf ? 'Find'
-      : lf.kind === 'elementSearch' ? `Find Element (${lfShown})`
-      : lf.kind === 'imageSearch' ? `Find Image @${lfScore}`
-      : lf.kind === 'textSearch' ? `Find Text (${lfShown})`
-      : lf.kind === 'ai' ? `Find ai.find (${lfShown})`
-      : 'Find'
+      : lf.kind === 'elementSearch' ? t('scriptView.findElementLabel', { count: lfShown })
+      : lf.kind === 'imageSearch' ? t('scriptView.findImageLabel', { score: lfScore })
+      : lf.kind === 'textSearch' ? t('scriptView.findTextLabel', { count: lfShown })
+      : lf.kind === 'ai' ? t('scriptView.findAiLabel', { count: lfShown })
+      : t('scriptView.findGeneric')
 
     return (
       <div className="script-tools-drawer">
         <div className="script-tools-header" onClick={this.toggleTools}>
-          <span className="script-tools-title">Script tools</span>
+          <span className="script-tools-title">{t('scriptView.toolsTitle')}</span>
           <Button
             size="small"
             type="text"
-            title={toolsOpen ? 'Collapse' : 'Expand'}
+            title={toolsOpen ? t('scriptView.collapse') : t('scriptView.expand')}
             icon={toolsOpen ? <DownOutlined /> : <UpOutlined />}
             onClick={(e) => { e.stopPropagation(); this.toggleTools() }}
           />
@@ -1404,19 +1405,19 @@ class ScriptView extends React.Component {
               running ? (
                 <Button danger onClick={this.onClickStop}>
                   <FontAwesomeIcon icon={faStop} />
-                  <span> Stop</span>
+                  <span> {t('scriptView.stop')}</span>
                 </Button>
               ) : (
-                <Button type="primary" onClick={this.onClickRun} title="Run this scratch script (the open table macro is not changed)">
+                <Button type="primary" onClick={this.onClickRun} title={t('scriptView.runScratchTitle')}>
                   <FontAwesomeIcon icon={faPlay} />
-                  <span> Run</span>
+                  <span> {t('scriptView.run')}</span>
                 </Button>
               )
             ) : null}
             <Button
               disabled={busy}
               onClick={this.onClickFind}
-              title={"Test the finder on the current line — the LINE decides where it looks, so {scope: 'desktop'} searches the screen and anything else the page. Browser matches flash on the page; screen matches are drawn on the desktop screenshot. An ai.find line makes one real (billed) model call."}
+              title={t('scriptView.findTitle')}
             >
               <FontAwesomeIcon icon={faMagnifyingGlass} />
               <span> {findLabel}</span>
@@ -1430,11 +1431,11 @@ class ScriptView extends React.Component {
             {this.state.imagePreviewUrl ? (
               <span
                 className="script-image-preview"
-                title={`${this.state.imagePreviewName} — click to show it in the Visual tab`}
+                title={t('scriptView.previewTitle', { name: this.state.imagePreviewName })}
                 onClick={() => this.jumpToVisualTab(this.state.imagePreviewName)}
               >
                 <span className="script-image-preview-label">{this.state.imagePreviewName}</span>
-                <img src={this.state.imagePreviewUrl} alt={this.state.imagePreviewName || 'image'} />
+                <img src={this.state.imagePreviewUrl} alt={this.state.imagePreviewName || t('scriptView.imageAlt')} />
               </span>
             ) : null}
           </div>
@@ -1443,9 +1444,9 @@ class ScriptView extends React.Component {
             <Button
               disabled={busy}
               onClick={this.onClickSelect}
-              title="Pick an ELEMENT on the page — its locator is inserted at the cursor. Always the browser: the desktop has no elements to pick, only pixels, so capture an image of it instead."
+              title={t('scriptView.selectTitle')}
             >
-              {this.props.status === C.APP_STATUS.INSPECTOR ? 'Cancel' : 'Select element'}
+              {this.props.status === C.APP_STATUS.INSPECTOR ? t('common.cancel') : t('editForm.selectElement')}
               {scopeBadge('browser')}
             </Button>
             {/* main click captures right away; the ... opens a small menu
@@ -1459,25 +1460,25 @@ class ScriptView extends React.Component {
                 disabled={busy}
                 onClick={this.onClickSelectImage}
                 title={onDesktopScope
-                  ? 'Vision scope is DESKTOP: drag a rectangle on the SCREEN — the crop is saved and a desktop-scoped imageSearch for it is inserted at the cursor'
-                  : 'Vision scope is BROWSER: drag a rectangle on the page — the crop is saved and an imageSearch for it is inserted at the cursor'}
+                  ? t('scriptView.captureDesktopTitle')
+                  : t('scriptView.captureBrowserTitle')}
               >
                 <FontAwesomeIcon icon={faImage} />
-                <span> {captureCountdown != null ? `Capturing in ${captureCountdown}…` : 'Select image'}</span>
+                <span> {captureCountdown != null ? t('scriptView.capturing', { seconds: captureCountdown }) : t('scriptView.selectImage')}</span>
                 {captureCountdown == null ? scopeBadge(onDesktopScope ? 'desktop' : 'browser') : null}
               </Button>
               <Button
                 disabled={busy}
                 style={{ marginLeft: -1, paddingLeft: 8, paddingRight: 8 }}
                 onClick={() => this.setState({ captureMenuOpen: !this.state.captureMenuOpen })}
-                title="Timed capture options"
+                title={t('scriptView.timedCaptureTitle')}
               >
                 <FontAwesomeIcon icon={faStopwatch} />
               </Button>
               {this.state.captureMenuOpen ? (
                 <div className="script-capture-menu" onClick={() => this.setState({ captureMenuOpen: false })}>
                   <div className="script-capture-menu-item" onClick={this.onClickSelectImageDelayed}>
-                    Capture after 5 s countdown (time to switch windows)
+                    {t('scriptView.timedCaptureItem')}
                   </div>
                 </div>
               ) : null}
@@ -1504,13 +1505,13 @@ class ScriptView extends React.Component {
       <div className="script-toolbar">
         {showUnsavedBar ? (
           <div className="script-unsaved-bar">
-            <span className="unsaved-note">Unsaved changes</span>
+            <span className="unsaved-note">{t('scriptView.unsaved')}</span>
             <span className="unsaved-actions">
               <Button size="small" type="primary" onClick={this.onClickSave}>
-                Save
+                {t('scriptView.save')}
               </Button>
-              <Button size="small" title="Discard the unsaved changes" onClick={this.onClickCancelEdits}>
-                Cancel
+              <Button size="small" title={t('macro.discardTitle')} onClick={this.onClickCancelEdits}>
+                {t('scriptView.cancel')}
               </Button>
             </span>
           </div>
@@ -1520,8 +1521,8 @@ class ScriptView extends React.Component {
         {this.props.ideMode || this.props.devMode ? this.renderToolsDrawer() : null}
         <div className="script-status-row">
           {showSaveAs ? (
-            <Button size="small" onClick={this.onClickSave} title="Save this script as a macro file">
-              Save..
+            <Button size="small" onClick={this.onClickSave} title={t('scriptView.saveAsTitle')}>
+              {t('scriptView.saveAs')}
             </Button>
           ) : null}
           <span className="script-hint">{this.renderStatusHint()}</span>
