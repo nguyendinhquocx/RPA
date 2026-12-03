@@ -1123,7 +1123,14 @@ export default {
       resultsCopied: 'Đã chép kết quả.',
       finalNoteA: 'Kết quả được lưu tại máy',
       finalNoteB: ' trong ${file}',
-      finalNoteC: '. Ui.Vision không áp dụng hiệu chỉnh màu nào. Chạy lại sau khi đổi màn hình, HDR hoặc profile màu.'
+      finalNoteC: '. Ui.Vision không áp dụng hiệu chỉnh màu nào. Chạy lại sau khi đổi màn hình, HDR hoặc profile màu.',
+      statusChecksPassed: 'Tất cả kiểm tra đạt',
+      statusNeedsAttention: 'Cần chú ý',
+      statusPartlyChecked: 'Kiểm tra một phần',
+      statusNotChecked: 'Chưa kiểm tra',
+      pathBrowser: 'Ảnh chụp trình duyệt',
+      pathBrowserDesktop: 'Trình duyệt qua desktop capture',
+      pathAppDesktop: 'App desktop qua desktop capture'
     }
   }
 }
