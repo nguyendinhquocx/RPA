@@ -123,7 +123,7 @@ export class InternalFileTree extends React.Component<FileTreeProps, FileTreeSta
 
   renderFileItem = (data: FileNodeData, paths: number[]) => {
     return (
-      <div className="file-node-title">
+      <div className="file-node-title" title={data.name}>
         <span>{data.name}</span>
       </div>
     )

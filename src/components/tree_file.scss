@@ -25,6 +25,21 @@
     cursor: pointer;
     user-select: none;
 
+    .tree-node-item-wrapper {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .file-node-title,
+    .file-node-title > span {
+      display: block;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .tree-node-icon-wrapper {
       display: flex;
       flex-direction: row;
