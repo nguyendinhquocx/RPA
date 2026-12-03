@@ -525,7 +525,9 @@ html[data-theme='dark'] .sidepanel {
     border-bottom-color: #353b46;
   }
 
-  .ant-tabs-nav-list {
+  // Match the light selector's specificity (`.sidepanel .ant-tabs >
+  // .ant-tabs-nav .ant-tabs-nav-list`) so the dark surface actually wins.
+  .ant-tabs > .ant-tabs-nav .ant-tabs-nav-list {
     background: #2a2f38;
   }
 
