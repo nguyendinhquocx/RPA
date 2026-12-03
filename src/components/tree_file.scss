@@ -25,14 +25,19 @@
     cursor: pointer;
     user-select: none;
 
-    .tree-node-item-wrapper {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
+    &:has(.file-node-title-file) {
+      // Keep the hover-only more menu outside the macro-name ellipsis gutter.
+      padding-right: 34px;
+
+      > .tree-node-item-wrapper {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+      }
     }
 
-    .file-node-title,
-    .file-node-title > span {
+    .file-node-title-file,
+    .file-node-title-file > span {
       display: block;
       min-width: 0;
       overflow: hidden;
