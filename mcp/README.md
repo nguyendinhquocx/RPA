@@ -1,5 +1,12 @@
 # Ui.Vision MCP
 
+> **Fork note (quốc.app):** bridge này chạy BẢN LOCAL trong repo fork, không qua npm upstream.
+>
+> - MCP client (Pi, Claude Code...) trỏ trực tiếp: `node <repo>/mcp/uivision-mcp-bridge.js` — không dùng `npx -y uivision-mcp-bridge` (tránh tự kéo bản mới của tác giả, lệch protocol với extension fork).
+> - Cài deps: `cd mcp && npm install` (duy nhất `ws`).
+> - Nếu port 50888 đã có bridge của client khác giữ: bridge tự chuyển relay mode, không cần xử lý.
+> - Nâng cấp: so sánh `uivision-mcp-bridge.js` upstream mới với bản fork (diff + đọc changelog upstream), merge có chủ đích, bump `VERSION` + `package.json`/`server.json` cùng lúc với extension nếu protocol đổi, commit vào fork. Bridge license MIT (khác extension AGPLv3) — sửa nội bộ không bắt buộc mở source.
+
 **Ui.Vision MCP** is an MCP server for browser and desktop automation with OCR,
 image recognition and real mouse and keyboard input. It connects any MCP client
 — Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, LM Studio — to the
