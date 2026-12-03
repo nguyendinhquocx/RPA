@@ -75,13 +75,33 @@ html:not([data-theme='dark']) .sidepanel {
     display: none;
   }
 
-  // keyboard focus: thin BLACK ring with an offset — visible on white and on
-  // grey surfaces alike (not color-only: it is a ring, a shape boundary)
+  // Keyboard focus for non-text controls: thin black ring with an offset.
+  // Text fields use a quieter neutral border instead of a second dark ring.
   :focus-visible {
     outline: 2px solid #1a1a1a;
     outline-offset: 1px;
     border-radius: 2px;
   }
+
+  .chat-footer .chat-input:focus-visible {
+    outline: none;
+    outline-offset: 0;
+    border: none;
+    box-shadow: none;
+  }
+
+  .files-tree-view-container .ant-input-search .ant-input:focus,
+  .files-tree-view-container .ant-input-search .ant-input:focus-visible {
+    border-color: #a5aab2;
+    box-shadow: none;
+  }
+
+  .files-tree-view-container .ant-input-search .ant-input:focus-visible {
+    outline: none;
+    outline-offset: 0;
+  }
+
+  // The composer keeps its outer focus-within border as a soft keyboard cue.
 
   // --- MCP control banner --------------------------------------------------
   // connected: quiet grey strip, dark text. active (a tool call is running):
