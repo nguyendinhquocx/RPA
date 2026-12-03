@@ -28,6 +28,7 @@ import { getLicenseService } from '../../services/license';
 import { Feature } from '../../services/license/types';
 import { StorageStrategyType, StorageTarget, getStorageManager } from '../../services/storage';
 import { ResourceNotLoaded } from '../common/resource_not_loaded';
+import { t } from '../../i18n';
 
 const { Search } = Input;
 
@@ -44,7 +45,7 @@ class SidebarTestCases extends React.Component {
   onClickRename = () => {
     this.props.renameTestCase(this.state.rename, this.state.renameTcId)
       .then(() => {
-        message.success('successfully renamed!', 1.5)
+        message.success(t('files.renameSuccess'), 1.5)
         this.toggleRenameModal(false)
       })
       .catch((e) => {
@@ -123,7 +124,7 @@ class SidebarTestCases extends React.Component {
           const script   = this.props.editing.script
           const runRound = (round) => {
             if (to > 1 || from > 1) {
-              this.props.addLog('status', `Loop round ${round} of ${to}`)
+              this.props.addLog('status', `Loop round ${round} of ${to}`) // log text: giữ EN vòng này
             }
 
             return runScript(script).then(({ ok }) => {
@@ -132,7 +133,7 @@ class SidebarTestCases extends React.Component {
           }
 
           runRound(from).catch(e => {
-            message.error(`Script failed to start: ${(e && e.message) || e}`, 3)
+            message.error(t('files.scriptStartFailed', { error: (e && e.message) || e }), 3)
           })
           return
         }
@@ -291,13 +292,13 @@ class SidebarTestCases extends React.Component {
     const { filteredMacroFileNodeData } = this.props
 
     if (this.props.isLoadingMacros && this.props.isMacroFolderNodeListEmpty) {
-      return <div className="no-data">Loading macros...</div>
+      return <div className="no-data">{t('files.loadingMacros')}</div>
     }
 
     return (
       <div className="sidebar-macros">
         {filteredMacroFileNodeData.length === 0 ? (
-          <div className="no-data">No macro found</div>
+          <div className="no-data">{t('files.noMatch')}</div>
         ) : null}
         <FileTree
           nodes={filteredMacroFileNodeData}
@@ -336,7 +337,7 @@ class SidebarTestCases extends React.Component {
           type: MenuItemType.Button,
           disabled: !getLicenseService().canPerform(Feature.Edit),
           data: {
-            content: 'New macro',
+            content: t('ctx.newMacro'),
             onClick: () => {
               return getSaveTestCase().saveOrNot().then(() => {
                 this.props.macroCreateFile({
@@ -349,7 +350,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'New folder',
+            content: t('ctx.newFolder'),
             onClick: () => {
               this.props.macroCreateFolder({
                 name: 'untitled',
@@ -361,7 +362,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Rename',
+            content: t('ctx.rename'),
             onClick: () => {
               this.props.macroRenameFolder({
                 dir:  folderEntry.entryPath
@@ -372,7 +373,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Delete',
+            content: t('ctx.delete'),
             onClick: () => {
               this.props.macroDeleteFolder({
                 dir:  folderEntry.entryPath
@@ -387,7 +388,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play all in folder',
+            content: t('ctx.playAll'),
             onClick: async () => {
               if (!(await ensureAllUrlsPermission())) return
 
@@ -398,7 +399,7 @@ class SidebarTestCases extends React.Component {
               const macros = collectMacroFileNodes(folderEntry)
 
               if (macros.length === 0) {
-                message.error(`No macros in folder '${folderName}'`, 2)
+                message.error(t('files.noMacrosInFolder', { name: folderName }), 2)
                 return
               }
 
@@ -421,7 +422,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play all in folder in loop..',
+            content: t('ctx.playAllLoop'),
             onClick: async () => {
               if (!(await ensureAllUrlsPermission())) return
 
@@ -429,7 +430,7 @@ class SidebarTestCases extends React.Component {
               const macros = collectMacroFileNodes(folderEntry)
 
               if (macros.length === 0) {
-                message.error(`No macros in folder '${folderName}'`, 2)
+                message.error(t('files.noMacrosInFolder', { name: folderName }), 2)
                 return
               }
 
@@ -460,7 +461,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Import JSON or ZIP',
+            content: t('ctx.importJsonZip'),
             onClick: () => {
               const $selectFile = document.getElementById('select_json_files_for_macros')
 
@@ -502,7 +503,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play',
+            content: t('ctx.play'),
             onClick: () => {
               this.playTestCase(macroNode.fullPath)
             }
@@ -511,7 +512,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play in loop..',
+            content: t('ctx.playLoop'),
             onClick: () => {
               return this.promptLoopCount(loops => {
                 this.playTestCase(macroNode.fullPath, loops)
@@ -522,7 +523,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Play folder from here',
+            content: t('ctx.playFolderFromHere'),
             onClick: async () => {
               if (!(await ensureAllUrlsPermission())) return
 
@@ -561,7 +562,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Rename..',
+            content: t('ctx.renameDots'),
             onClick: () => {
               return getSaveTestCase().saveOrNot().then(() => {
                 this.setState({
@@ -576,7 +577,7 @@ class SidebarTestCases extends React.Component {
           type: MenuItemType.Button,
           disabled: !getLicenseService().canPerform(Feature.Edit),
           data: {
-            content: 'Duplicate..',
+            content: t('ctx.duplicate'),
             onClick: () => {
               return getSaveTestCase().saveOrNot().then(() => {
                 this.props.duplicateTestCase(macroNode)
@@ -587,7 +588,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Export as JSON',
+            content: t('ctx.exportJson'),
             onClick: () => {
               this.props.downloadMacroAsJson(macroNode.fullPath)
             }
@@ -596,7 +597,7 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Export as ZIP (json, img & csv)',
+            content: t('ctx.exportZip'),
             onClick: () => {
               this.props.downloadMacroAsZip(macroNode.fullPath)
             }
@@ -606,9 +607,9 @@ class SidebarTestCases extends React.Component {
         {
           type: MenuItemType.Button,
           data: {
-            content: 'Add shortcut to bookmarks bar',
+            content: t('ctx.bookmark'),
             onClick: () => {
-              const bookmarkTitle = window.prompt('Title for this bookmark', `#${macroNode.name}.rpa`)
+              const bookmarkTitle = window.prompt(t('files.bookmarkPrompt'), `#${macroNode.name}.rpa`)
               if (bookmarkTitle === null) return
 
               createBookmarkOnBar(toBookmarkData({
@@ -616,7 +617,7 @@ class SidebarTestCases extends React.Component {
                 path: macroNode.relativePath
               }))
               .then(() => {
-                message.success('successfully created bookmark!', 1.5)
+                message.success(t('files.bookmarkCreated'), 1.5)
               })
             }
           }
@@ -624,7 +625,7 @@ class SidebarTestCases extends React.Component {
         getStorageManager().isXFileMode() ? {
           type: MenuItemType.Button,
           data: {
-            content: 'Copy to Local Storage',
+            content: t('ctx.copyToLocal'),
             onClick: () => {
               getStorageManager().isStrategyTypeAvailable(StorageStrategyType.Browser)
               .then(() => {
@@ -637,7 +638,7 @@ class SidebarTestCases extends React.Component {
                   delete tcCopy.status
 
                   return macroStorage.write(tcCopy.name, tcCopy)
-                  .then(() => message.success('copied'))
+                  .then(() => message.success(t('files.copied')))
                 })
               })
               .catch(e => {
@@ -649,7 +650,7 @@ class SidebarTestCases extends React.Component {
         getStorageManager().isBrowserMode() ? {
           type: MenuItemType.Button,
           data: {
-            content: 'Copy to Macro Folder',
+            content: t('ctx.copyToMacroFolder'),
             onClick: () => {
               getStorageManager().isStrategyTypeAvailable(StorageStrategyType.XFile)
               .then(() => {
@@ -662,7 +663,7 @@ class SidebarTestCases extends React.Component {
                   delete tcCopy.status
 
                   return macroStorage.write(tcCopy.name, tcCopy)
-                  .then(() => message.success('copied'))
+                  .then(() => message.success(t('files.copied')))
                 })
               })
               .catch(e => {
@@ -680,26 +681,26 @@ class SidebarTestCases extends React.Component {
           type: MenuItemType.Button,
           disabled: !getLicenseService().canPerform(Feature.Edit),
           data: {
-            content: 'Delete',
+            content: t('ctx.delete'),
             onClick: () => {
               const go = () => {
                 return this.props.removeTestCase(macroNode.fullPath)
                   .then(() => {
-                    message.success('successfully deleted!', 1.5)
+                    message.success(t('files.deleted'), 1.5)
                   })
                   .catch(e => {
                     Modal.warning({
-                      title: 'Failed to delete',
+                      title: t('files.deleteFailed'),
                       content: e.message
                     })
                   })
               }
 
               Modal.confirm({
-                title: 'Sure to delete?',
-                content: `Do you really want to delete "${macroNode.name}"?`,
-                okText: 'Delete',
-                cancelText: 'Cancel',
+                title: t('files.deleteConfirmTitle'),
+                content: t('files.deleteConfirmBody', { name: macroNode.name }),
+                okText: t('common.delete'),
+                cancelText: t('common.cancel'),
                 onOk: go,
                 onCancel: () => {}
               })
@@ -714,9 +715,9 @@ class SidebarTestCases extends React.Component {
   renderRenameModal () {
     return (
       <Modal
-        title="Rename the macro as.."
-        okText="Save"
-        cancelText="Cancel"
+        title={t('files.renameTitle')}
+        okText={t('common.save')}
+        cancelText={t('common.cancel')}
         open={this.state.showRename}
         onOk={this.onClickRename}
         onCancel={this.onCancelRename}
@@ -727,7 +728,7 @@ class SidebarTestCases extends React.Component {
           value={this.state.rename}
           onKeyDown={e => { e.keyCode === 13 && this.onClickRename() }}
           onChange={this.onChangeRename}
-          placeholder="macro name"
+          placeholder={t('files.renamePlaceholder')}
           ref={el => { this.inputRenameTestCase = el }}
         />
       </Modal>
@@ -737,7 +738,7 @@ class SidebarTestCases extends React.Component {
   renderShowListAction () {
     return (
       <ResourceNotLoaded
-        name="Macro list"
+        name={t('files.macroList')}
         from={this.props.from}
         showList={() => {
           this.props.setFrom(RunBy.Manual)
@@ -749,7 +750,7 @@ class SidebarTestCases extends React.Component {
   testCaseMenu = () => [
     {
       key: 'new_macro_folder',
-      label: 'New Folder',
+      label: t('ctx.newFolder'),
       onClick: () => {
         this.props.macroCreateFolder({
           name: 'untitled',
@@ -759,7 +760,7 @@ class SidebarTestCases extends React.Component {
     },
     {
       key: 'import_json',
-      label: 'Import JSON or ZIP',
+      label: t('ctx.importJsonZip'),
       onClick: () => {
         const $selectFile = document.getElementById('select_json_files_for_macros')
 
@@ -798,7 +799,7 @@ class SidebarTestCases extends React.Component {
             disabled={!getLicenseService().canPerform(Feature.Edit)}
             onClick={this.addTestCase}
           >
-            + Macro
+            {t('dashboard.plusMacro')}
           </Button>
           <Dropdown
             menu={{ items: this.testCaseMenu() }}
@@ -809,7 +810,7 @@ class SidebarTestCases extends React.Component {
             >  
             </Button>
           </Dropdown>
-          <Search  placeholder="search macro"          
+          <Search  placeholder={t('files.searchPlaceholder')}          
             value={this.props.searchText}
             onChange={( e) => this.props.setMacroQuery(e.target.value)}
             allowClear

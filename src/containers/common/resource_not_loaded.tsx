@@ -1,5 +1,6 @@
 import React from 'react'
 import { Button } from 'antd'
+import { t } from '@/i18n'
 import { RunBy, stringForRunBy } from '@/reducers/state'
 
 export type ResourceNotLoadedProps = {
@@ -11,13 +12,13 @@ export type ResourceNotLoadedProps = {
 export function ResourceNotLoaded (props: ResourceNotLoadedProps) {
   return (
     <div className="list-not-loaded">
-      <p>Started by {stringForRunBy(props.from)}.</p>
-      <p>{props.name} not loaded.</p>
+      <p>{t('dashboard.startedBy')} {stringForRunBy(props.from)}.</p>
+      <p>{t('dashboard.notLoaded', { name: props.name })}</p>
       <Button
         type="primary"
         onClick={props.showList as any}
       >
-        Load now
+        {t('dashboard.loadNow')}
       </Button>
     </div>
   )

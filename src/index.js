@@ -7,7 +7,6 @@ import React, { lazy } from 'react'
 import ReactDOM from 'react-dom'
 import { HashRouter } from 'react-router-dom'
 import { ConfigProvider, message } from 'antd'
-import en_US from "antd/lib/locale/en_US"
 import vi_VN from "antd/lib/locale/vi_VN"
 import HTML5Backend from 'react-dnd-html5-backend'
 import { DndProvider } from 'react-dnd'
@@ -163,12 +162,12 @@ const sidePanelTheme = {
 
 const render = (config) => root.render(
   <DndProvider backend={HTML5Backend}>
-    {/* Panel speaks Vietnamese (antd vi_VN + src/i18n dict, default vi — no
-        language toggle this release); the IDE window keeps en_US as before. */}
+    {/* Both windows speak Vietnamese (antd vi_VN + src/i18n dict, default vi
+        — no language toggle this release). */}
     {/* Calm light tokens ONLY in light mode: with useDarkTheme the panel keeps
         antd's default theme and the dark stylesheets — forcing white
         colorBgContainer/text tokens onto dark surfaces breaks dark mode. */}
-    <ConfigProvider locale={isSidePanelWindow() ? vi_VN : en_US} theme={isSidePanelWindow() && !(config && config.useDarkTheme) ? sidePanelTheme : undefined}>
+    <ConfigProvider locale={vi_VN} theme={isSidePanelWindow() && !(config && config.useDarkTheme) ? sidePanelTheme : undefined}>
       <Provider store={store}>
         <HashRouter>
           { isSidePanelWindow() ? <SidepanelApp/> : <App /> }

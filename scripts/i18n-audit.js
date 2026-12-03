@@ -55,7 +55,10 @@ const INVENTORY_FILES = [
   path.join(ROOT, 'src', 'components', 'header.js'),
   path.join(ROOT, 'src', 'app.js'),
   path.join(ROOT, 'src', 'index.js'),
-  path.join(ROOT, 'src', 'sidepanel_app.js')
+  path.join(ROOT, 'src', 'sidepanel_app.js'),
+  path.join(ROOT, 'src', 'containers', 'sidebar', 'index.js'),
+  path.join(ROOT, 'src', 'containers', 'sidebar', 'test_cases.js'),
+  path.join(ROOT, 'src', 'containers', 'common', 'resource_not_loaded.tsx')
 ]
 const SKIP_DIR_NAMES = new Set(['node_modules', 'i18n'])
 

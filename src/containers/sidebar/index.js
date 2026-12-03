@@ -8,6 +8,7 @@ import { cn, delayMs, setIn, waitForRenderComplete } from '../../common/utils'
 import { FocusArea } from '../../reducers/state'
 import { openSettings } from '../../ext/common/tab'
 import { StorageManagerEvent, StorageStrategyType, getStorageManager } from '../../services/storage'
+import { t } from '../../i18n'
 import './sidebar.scss'
 import SidebarTestCases from './test_cases'
 
@@ -175,7 +176,7 @@ class Sidebar extends React.Component {
         }}
       >
         <p>
-          The Desktop Automation module (needed for file access) is not installed.
+          {t('dashboard.xfileMissingBody')}
         </p>
         <div>
           <Button
@@ -185,7 +186,7 @@ class Sidebar extends React.Component {
               openSettings('desktop-automation')
             }}
           >
-            Open Settings
+            {t('dashboard.openSettings')}
           </Button>
         </div>
       </Modal>
@@ -214,34 +215,34 @@ class Sidebar extends React.Component {
         <div className="sidebar-storage-mode">
 
           <div className="storage-mode-header">
-            <h3>Storage Mode</h3>
+            <h3>{t('settings.general.storageMode')}</h3>
             {getStorageManager().isXFileMode() ? (
               <img
                 src="./img/reload.svg"
-                title="Reload all resources on hard drive"
+                title={t('settings.general.reloadFiles')}
                 style={{
                   height: '15px',
                   cursor: 'pointer'
                 }}
                 onClick={() => {
                   getStorageManager().emit(StorageManagerEvent.ForceReload)
-                  message.info('reloaded from hard drive')
+                  message.info(t('files.reloaded'))
                 }}
               />
             ) : null}
-            <a href="https://go.ui.vision/?help=storage_mode" target="_blank">More Info</a>
+            <a href="https://go.ui.vision/?help=storage_mode" target="_blank">{t('settings.common.moreInfo')}</a>
           </div>
           <Select
             style={{ width: '100%' }}
-            placeholder="Storage Mode"
+            placeholder={t('settings.general.storageMode')}
             value={this.props.config.storageMode}
             onChange={this.onTryToChangeStorageMode}
           >
             <Select.Option value={StorageStrategyType.Browser}>
-              Local Storage (in browser)
+              {t('settings.general.storageBrowser')}
             </Select.Option>
             <Select.Option value={StorageStrategyType.XFile}>
-              File system (on hard drive)
+              {t('settings.general.storageXFile')}
             </Select.Option>
           </Select>
         </div>

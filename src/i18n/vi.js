@@ -75,6 +75,70 @@ export default {
     untitled: 'Chưa có tên'
   },
 
+  // IDE window (tab "Tiện ích") — shell chrome around the editor. Stored
+  // keys (bottom tab keys, log filter values, menu keys) keep their English
+  // values; only labels go through t().
+  dashboard: {
+    // topbar
+    recordTitle: 'Ghi (ghi lại thao tác)',
+    playTitle: 'Chạy macro',
+    stepTitleCmd: 'Bước: chạy một lệnh mỗi lần bấm',
+    stepTitleScript: 'Bước: khởi động script ở trạng thái tạm dừng tại dòng đầu tiên — rồi bước qua từng dòng',
+    stop: 'Dừng',
+    pause: 'Tạm dừng',
+    resume: 'Tiếp tục',
+    saveDots: 'Lưu..',
+    unsavedBeforeUnload: 'Bạn có thay đổi chưa lưu. Bạn có muốn lưu trước khi thoát không?',
+    hideAiChat: 'Ẩn AI Chat',
+    showAiChat: 'Hiện AI Chat',
+    aiChatHintBody: ' — nói cho AI biết việc bạn muốn tự động hoá. Nó tạo macro, chạy thử và sửa đến khi chạy được. Nút này mở/ẩn khung chat.',
+    firefoxPermTitle: 'Cấp quyền để chạy lại macro',
+    firefoxPermBody: 'RPA là công cụ mã nguồn mở để tự động hoá thao tác. Để chạy lại macro, nó cần Firefox cấp quyền "truy cập dữ liệu trong mọi tab". Nếu bấm OK, RPA sẽ mở hộp thoại cấp quyền của Firefox để bạn cấp. Tiếp tục?',
+    firefoxPermOk: 'Tiếp tục',
+    timeoutCount: '${kind} ${past}s (${total})',
+
+    // full-window overlays (no-display / desktop OCR)
+    noDisplayStatus: 'RPA đang chạy ở chế độ "No Display"',
+    showGui: 'Hiện giao diện',
+    ocrInProgress: 'Đang chạy Desktop OCR',
+    backupAsk: 'Bạn có muốn chạy backup tự động không?',
+
+    // online help row
+    openSidebarConfirm: 'Để mở sidebar, bấm OK rồi bấm biểu tượng extension trên thanh công cụ.',
+    continueInSidePanel: 'Tiếp tục ở Side Panel',
+    tabsPermRequired: 'Cần quyền truy cập tab',
+
+    // editor
+    colAction: 'Thao tác',
+    recordFromHere: 'Ghi từ đây',
+    jumpToImage: 'Nhảy tới ảnh',
+    cmdInfoLink: 'Thông tin lệnh này',
+    openFullEditor: 'Mở trình sửa đầy đủ',
+    noteScriptMacro: 'Đây là macro JS script — view Bảng và view Nguồn dùng cho macro dạng bảng lệnh.',
+    noteTableMacro: 'Đây là macro dạng bảng lệnh — view JS dùng cho macro JS script.',
+    tabTable: 'Bảng',
+    tabSource: 'Nguồn (JSON)',
+    tabJs: 'JS',
+    desktopMode: 'Chế độ desktop',
+    browserMode: 'Chế độ trình duyệt',
+    previewTitle: 'Xem trước - ${file}',
+
+    // sidebar tree + storage mode (dashboard window)
+    plusMacro: '+ Macro',
+    xfileMissingBody: 'Chưa cài Desktop Automation module (cần cho truy cập tệp).',
+    openSettings: 'Mở Cài đặt',
+    startedBy: 'Chạy bởi',
+    notLoaded: '${name} chưa được nạp.',
+    loadNow: 'Tải ngay',
+
+    // bottom tables
+    colName: 'Tên',
+    colSize: 'Kích thước',
+    colModified: 'Sửa lần cuối',
+    colImage: 'Ảnh',
+    addNameToTarget: 'Thêm tên vào ô target'
+  },
+
   ideOverlay: {
     title: 'Cửa sổ IDE đang mở',
     body: 'Việc sửa macro đang diễn ra trong cửa sổ IDE khi nó mở.',
@@ -128,6 +192,7 @@ export default {
     deleteOk: 'Xoá',
     deleted: 'Đã xoá thành công!',
     deleteFailed: 'Xoá thất bại',
+    noMacrosInFolder: "Không có macro trong thư mục '${name}'",
     desktopOnlyJs: 'Chỉ macro JavaScript chạy được trong desktop app (macro này là bảng lệnh)',
     desktopRunFailed: 'Chạy desktop app thất bại: ${error}',
     scriptStartFailed: 'Script khởi động thất bại: ${error}',
@@ -469,7 +534,8 @@ export default {
   },
 
   settings: {
-    brand: 'Ui.Vision',
+    // chrome-fork display name (T4 brand swap) — display-only, never a key
+    brand: 'RPA',
     brandSub: 'Cài đặt',
     versionSuffix: ' · v${version}',
 

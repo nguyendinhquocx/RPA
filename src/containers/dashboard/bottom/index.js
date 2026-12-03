@@ -29,6 +29,7 @@ import { ResourceNotLoaded } from '../../common/resource_not_loaded'
 import { isCVTypeForDesktop } from '../../../common/cv_utils'
 import { RunBy } from '../../../reducers/state'
 import { Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { openSettings } from '../../../ext/common/tab'
 
 class DashboardBottom extends React.Component {
@@ -124,7 +125,7 @@ class DashboardBottom extends React.Component {
 
       return Promise.all(ps).then(() => this.props.listCSV())
       .then(() => {
-        message.info(`${list.length} file(s) imported`)
+        message.info(t('data.csvImported', { count: list.length }))
         this.props.addLog('info', `${list.length} file(s) imported: ${names.join(', ')}`)
       })
     })
@@ -139,7 +140,7 @@ class DashboardBottom extends React.Component {
     csvStorage.remove(csv.name)
     .then(() => this.props.listCSV())
     .then(() => {
-      message.success(`successfully deleted`)
+      message.success(t('data.deleted'))
       this.props.addLog('info', `${csv.name} deleted`)
     })
   }
@@ -200,7 +201,7 @@ class DashboardBottom extends React.Component {
 
     Promise.all(files.map(read))
     .then(fileNames => {
-      message.success(`${fileNames.length} image files imported into Vision tab`)
+      message.success(t('data.imagesImported', { count: fileNames.length }))
       this.props.addLog('info', `${fileNames.length} image files imported: ${fileNames.join(', ')}`)
       this.props.listVisions()
     })
@@ -219,7 +220,7 @@ class DashboardBottom extends React.Component {
     .getVisionStorage()
     .rename(oldName, ensureExtName('.png', newName))
     .then(() => {
-      message.success('Successfully renamed')
+      message.success(t('data.renamed'))
       this.props.listVisions()
     })
     .catch(e => {
@@ -247,7 +248,7 @@ class DashboardBottom extends React.Component {
         .exists(name)
         .then(result => {
           if (result) {
-            message.error(`'${name}' already exists`)
+            message.error(t('data.alreadyExists', { name }))
           }
           return !result
         })
@@ -262,14 +263,14 @@ class DashboardBottom extends React.Component {
 
   deleteVision = (name) => {
     return Modal.confirm({
-      title: 'Sure to delete?',
-      okText: 'Delete',
+      title: t('data.deleteConfirmTitle'),
+      okText: t('data.deleteOk'),
       onOk: () => {
         return getStorageManager()
         .getVisionStorage()
         .remove(name)
         .then(() => {
-          message.success('Successfully deleted')
+          message.success(t('data.deleted'))
           this.props.listVisions()
         })
         .catch(e => {
@@ -297,7 +298,7 @@ class DashboardBottom extends React.Component {
     })()
 
     if (!selectedCmdIsVisualSearch) {
-      return message.error(`Image names can only be added to the target box if a vision related command is selected`)
+      return message.error(t('data.onlyVisionTarget'))
     }
 
     this.props.updateSelectedCommand({ target: filePath })
@@ -310,7 +311,7 @@ class DashboardBottom extends React.Component {
     visionStorage.list()
     .then(visions => {
       if (visions.length === 0) {
-        return message.error('No vision to export')
+        return message.error(t('data.noVisionToExport'))
       }
 
       const ps = visions.map(ss => {
@@ -454,7 +455,7 @@ class DashboardBottom extends React.Component {
   renderCSVModal () {
     return (
       <Modal
-        title={`Preview - ${this.state.csvFile}`}
+        title={t('dashboard.previewTitle', { file: this.state.csvFile })}
         open={this.state.showCSVModal}
         onCancel={() => this.setState({ showCSVModal: false, csvText: '', csvFile: '' })}
         className="csv-preview-modal"
@@ -474,7 +475,7 @@ class DashboardBottom extends React.Component {
     if (!this.props.shouldLoadResources) {
       return (
         <ResourceNotLoaded
-          name="CSV list"
+          name={t('data.csvList')}
           from={this.props.from}
           showList={() => {
             this.props.setFrom(RunBy.Manual)
@@ -506,7 +507,7 @@ class DashboardBottom extends React.Component {
       return (
         <div className="vision-content">
           <ResourceNotLoaded
-            name="Image list"
+            name={t('data.imageList')}
             from={this.props.from}
             showList={() => {
               this.props.setFrom(RunBy.Manual)
@@ -524,7 +525,7 @@ class DashboardBottom extends React.Component {
               <span
                 className="load-image-button ant-btn ant-btn-primary"
               >
-                <label htmlFor="select_image_files">Load Image</label>
+                <label htmlFor="select_image_files">{t('data.loadImage')}</label>
                 <input
                   multiple
                   type="file"
@@ -538,7 +539,7 @@ class DashboardBottom extends React.Component {
               <Button
                 onClick={this.exportAllVisions}
               >
-                Export All
+                {t('data.exportAll')}
               </Button>
             </div>
 
@@ -550,9 +551,9 @@ class DashboardBottom extends React.Component {
                 onChange: e => this.setState({ searchImageText: e.target.value })
               }}
             /> */}
-            <Input.Search style={{ flex: 0.8 }} placeholder="Search image" onChange={e => this.setState({ searchImageText: e.target.value })} />
+            <Input.Search style={{ flex: 0.8 }} placeholder={t('data.searchImage')} onChange={e => this.setState({ searchImageText: e.target.value })} />
           </div>
-          <a className="more-info" target="_blank" href="https://go.ui.vision/?help=visual">More Info</a>
+          <a className="more-info" target="_blank" href="https://go.ui.vision/?help=visual">{t('data.info')}</a>
         </div>
         {this.renderVisionTable()}
       </div>
@@ -611,8 +612,8 @@ class DashboardBottom extends React.Component {
     }
 
     const columns = [
-      { title: 'Name',    dataIndex: 'key',      key: 'key',    width: '40%' },
-      { title: 'Value',   dataIndex: 'value',    key: 'value',  render: (val) => JSON.stringify(val) || 'undefined' }
+      { title: t('dashboard.colName'),    dataIndex: 'key',      key: 'key',    width: '40%' },
+      { title: t('variables.colValue'),   dataIndex: 'value',    key: 'value',  render: (val) => JSON.stringify(val) || 'undefined' }
     ]
     const { showCommonInternalVariables, showAdvancedInternalVariables } = this.props.config
     const filter = createVarsFilter({
@@ -653,7 +654,7 @@ class DashboardBottom extends React.Component {
       <div style={{ marginLeft: '80px' }}>
         {stack.map((item, i) => (
           <div key={i}>
-            At <a
+            {t('log.at')} <a
               href="#"
               onClick={e => {
                 e.preventDefault()
@@ -666,7 +667,7 @@ class DashboardBottom extends React.Component {
                 }
               }}
             >
-              Line {item.commandIndex + 1} in {item.macroName}
+              {t('log.lineIn', { line: item.commandIndex + 1, name: item.macroName })}
             </a>
           </div>
         ))}
@@ -686,7 +687,7 @@ class DashboardBottom extends React.Component {
     const linksToAdd = []
 
     this.logLinkPatterns.forEach((item) => {
-      const [patternReg, link, anchorText = '(more info)'] = item
+      const [patternReg, link, anchorText = t('log.moreInfo')] = item
 
       if (patternReg.test(text)) {
         linksToAdd.push(
@@ -729,7 +730,7 @@ class DashboardBottom extends React.Component {
                 openSettings('desktop-automation')
               }}
             >
-              Install now
+              {t('aiChat.installXModule')}
             </a>
           </span>
         )
@@ -738,7 +739,7 @@ class DashboardBottom extends React.Component {
       if (/OCR feature disabled/.test(log.text)) {
         return (
           <span>
-            <span>OCR feature disabled. Please enable it in the </span>
+            <span>{t('log.ocrDisabled')} </span>
             <a
               href="#"
               onClick={e => {
@@ -746,7 +747,7 @@ class DashboardBottom extends React.Component {
                 openSettings('ocr')
               }}
             >
-              OCR Settings
+              {t('log.ocrSettings')}
             </a>
           </span>
         )
@@ -777,9 +778,9 @@ class DashboardBottom extends React.Component {
             }
           }}
         >
-          <span>Line {source.commandIndex + 1}</span>
+          <span>{t('log.lineAt', { line: source.commandIndex + 1 })}</span>
           {!source.isSubroutine ? null : (
-            <span> (Sub: {source.macroName})</span>
+            <span> {t('log.sub', { name: source.macroName })}</span>
           )}
         </a>
         <span>: </span>
@@ -829,7 +830,10 @@ class DashboardBottom extends React.Component {
           }}
           items={[
             {
-              label: 'Logs',
+              // NOTE: menu keys AND the `activeTabForLogScreenshot` state stay
+              // English values ('Logs', 'CSV', ...) — every comparison in this
+              // file and the toolbox below switch on them. Only labels go t().
+              label: t('data.logs'),
               key: 'Logs',
               children: (
                 <ul className="log-content">
@@ -844,7 +848,7 @@ class DashboardBottom extends React.Component {
               )
             },
             {
-              label: 'Variables',
+              label: t('macro.tabVariables'),
               key: 'Variables',
               children: (
                 <div className="variable-content">
@@ -853,13 +857,13 @@ class DashboardBottom extends React.Component {
                       onClick={e => this.props.updateConfig({ showCommonInternalVariables: e.target.checked })}
                       checked={this.props.config.showCommonInternalVariables}
                     >
-                      Show most common <a href="https://go.ui.vision/?help=internalvars" target="_blank">internal variables</a>
+                      {t('variables.showCommon')} <a href="https://go.ui.vision/?help=internalvars" target="_blank">{t('variables.internalVars')}</a>
                     </Checkbox>
                     <Checkbox
                       onClick={e => this.props.updateConfig({ showAdvancedInternalVariables: e.target.checked })}
                       checked={this.props.config.showAdvancedInternalVariables}
                     >
-                      Show advanced <a href="https://go.ui.vision/?help=internalvars" target="_blank">internal variables</a>
+                      {t('variables.showAdvanced')} <a href="https://go.ui.vision/?help=internalvars" target="_blank">{t('variables.internalVars')}</a>
                     </Checkbox>
                   </div>
                   {this.renderVariableTable()}
@@ -867,13 +871,13 @@ class DashboardBottom extends React.Component {
               )
             },
             {
-              label: this.prefixHardDisk('Screenshots'),
+              label: this.prefixHardDisk(t('data.shots')),
               key: 'Screenshots',
               children: this.renderScreenshots()
             },
             {
               // key stays 'CSV' — the bottom-bar buttons switch on it
-              label: this.prefixHardDisk('CSV/TXT'),
+              label: this.prefixHardDisk(t('data.csv')),
               key: 'CSV',
               children: (
                 <div className="csv-content">
@@ -882,7 +886,7 @@ class DashboardBottom extends React.Component {
               )
             },
             {
-              label: this.prefixHardDisk('👁Visual'),
+              label: this.prefixHardDisk('👁' + t('data.visual')),
               key: 'Vision',
               children: this.renderVisionSection()
             }
@@ -902,18 +906,18 @@ class DashboardBottom extends React.Component {
               popupMatchSelectWidth={false}
               size="small"
             >
-              <Select.Option value='All'>All</Select.Option>
-              <Select.Option value='Echo'>Echo</Select.Option>
-              <Select.Option value='Echo_And_Status'>Echo &amp; Status</Select.Option>
-              <Select.Option value='Error'>Error &amp; Reports</Select.Option>
-              <Select.Option value='None'>No log</Select.Option>
+              <Select.Option value='All'>{t('data.filterAll')}</Select.Option>
+              <Select.Option value='Echo'>{t('data.filterEcho')}</Select.Option>
+              <Select.Option value='Echo_And_Status'>{t('data.filterEchoStatus')}</Select.Option>
+              <Select.Option value='Error'>{t('data.filterError')}</Select.Option>
+              <Select.Option value='None'>{t('data.filterNone')}</Select.Option>
             </Select>,
             <Button
               key="clear-logs"
               size="small"
               onClick={this.props.clearLogs}
             >
-              Clear
+              {t('data.clear')}
             </Button>
           ] : null}
 
@@ -922,7 +926,7 @@ class DashboardBottom extends React.Component {
               size="small"
               onClick={this.props.clearScreenshots}
             >
-              Clear
+              {t('data.clear')}
             </Button>
           ) : null}
 
@@ -932,15 +936,15 @@ class DashboardBottom extends React.Component {
               onClick={() => {
                 if (getStorageManager().isXFileMode()) {
                   Modal.info({
-                    title: 'In hard-drive mode, there is no need to import CSV/TXT files.',
-                    content: 'To view the latest /datasource folder content, press the "Refresh" icon next to the word "Storage mode" on the left.'
+                    title: t('data.xfileNoImportTitle'),
+                    content: t('data.xfileNoImportBody')
                   })
                 } else {
                   this.fileInput.click()
                 }
               }}
             >
-              Import CSV/TXT
+              {t('data.importCsv')}
               <input
                 multiple
                 type="file"

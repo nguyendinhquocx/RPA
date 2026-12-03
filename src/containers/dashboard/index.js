@@ -13,6 +13,7 @@ import { getState } from '@/ext/common/global_state'
 import * as actions from '../../actions'
 import { store } from '@/redux'
 import { delayMs } from '../../common/utils'
+import { t } from '@/i18n'
 import getSaveTestCase from '../../components/save_test_case'
 import { goUivUrl } from '@/common/uiv_link'
 import DashboardBottom from './bottom'
@@ -182,12 +183,10 @@ class Dashboard extends React.Component {
             content={
               <div className="interface-hint">
                 <p>
-                  Side Panel or IDE window — use whichever you like, your
-                  macros are the same in both. Pick which one opens by
-                  default in <strong>Settings &gt; General</strong>.
+                  {t('hint.text')} <strong>{t('hint.settingsGeneral')}</strong>.
                 </p>
                 <Button size="small" type="primary" onClick={this.dismissInterfaceHint}>
-                  Got it
+                  {t('hint.gotIt')}
                 </Button>
               </div>
             }
@@ -208,7 +207,7 @@ class Dashboard extends React.Component {
                 // firefox issue as expected: sidebarAction.open may only be called from a user input handler
                 // csIpc.ask('PANEL_SHOW_SIDEBAR') 
 
-                const userResponse = confirm('To open the sidebar, click OK and then click the extension icon in the toolbar.')
+                const userResponse = confirm(t('dashboard.openSidebarConfirm'))
                 if (!userResponse) return  
           
                 await this.props.updateConfig({ ["oneTimeShowSidePanel"]: true }) 
@@ -237,7 +236,7 @@ class Dashboard extends React.Component {
             }}
           >
             <FontAwesomeIcon icon={faTableColumns} />
-            <span>Continue in Side Panel</span>
+            <span>{t('dashboard.continueInSidePanel')}</span>
           </Button>
           </Popover>
           {
@@ -248,7 +247,7 @@ class Dashboard extends React.Component {
                this.onGrantPermission()
               }}
             >
-            <span>Tabs Permission Required</span> 
+            <span>{t('dashboard.tabsPermRequired')}</span>
           </Button>
           }
           <div style={{ visibility: isWindows ? 'visible' : 'hidden' }}>

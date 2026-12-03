@@ -844,3 +844,78 @@
   align-items: center;
 }
 
+// RPA calm pass (SPEC-2026-12-03, T5) — LIGHT MODE ONLY, same scoping rule as
+// src/sidepanel-theme.scss: dark mode keeps its dark sources untouched.
+// Two moves, no layout change: (1) the IDE shell's primary buttons go from
+// antd default blue to the side panel's neutral black pill; (2) editor and
+// bottom card tabs get the side panel's tab treatment — muted grey text,
+// active tab bold on a neutral fill with a thin black underline.
+html:not([data-theme='dark']) {
+  .app.with-sidebar .ant-btn-primary:not(.ant-btn-circle):not(.ant-btn-text) {
+    background: #1a1a1a;
+    border-color: #1a1a1a;
+    color: #fff;
+    box-shadow: none;
+
+    &:hover {
+      background: #333;
+      border-color: #333;
+      color: #fff;
+    }
+  }
+
+  .dashboard {
+    .commands-view.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab,
+    .logs-screenshots .ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+      position: relative;
+      border-radius: 6px;
+
+      .ant-tabs-tab-btn {
+        color: #5f6368;
+      }
+
+      &:hover .ant-tabs-tab-btn {
+        color: #1a1a1a;
+      }
+
+      &.ant-tabs-tab-active {
+        background: #e8eaed;
+        box-shadow: none;
+
+        .ant-tabs-tab-btn {
+          color: #1a1a1a;
+          font-weight: 700;
+        }
+      }
+
+      // thin black underline on the active tab — shape, not hue, carries state
+      &.ant-tabs-tab-active::after {
+        content: '';
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 0;
+        height: 2px;
+        background: #1a1a1a;
+        border-radius: 1px;
+      }
+    }
+
+    // the desktop/browser mode chip next to the editor tabs: same neutral
+    // accent, no decorative blue underline link color
+    .vision-type span {
+      color: #1a1a1a;
+    }
+  }
+
+  // column-drag handle icon: muted neutral instead of the antd blue accent
+  .DragHandle {
+    color: #5f6368;
+  }
+
+  .DragHandleActive,
+  .DragHandleActive:hover {
+    color: #1a1a1a;
+  }
+}
+

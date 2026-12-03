@@ -3,6 +3,7 @@ import { Button, Table, Popconfirm } from 'antd'
 import { EyeOutlined, DownloadOutlined, CloseOutlined } from '@ant-design/icons';
 
 import { readableSize } from '@/services/storage/flat/storage'
+import { t } from '@/i18n'
 
 export type Csv = {
   name:       string;
@@ -22,12 +23,12 @@ export class CsvList extends React.PureComponent<CsvListProps> {
   render () {
     const columns = [
       {
-        title: 'Name',
+        title: t('dashboard.colName'),
         dataIndex: 'name',
         key: 'name'
       },
       {
-        title: 'Size',
+        title: t('dashboard.colSize'),
         dataIndex: 'size',
         key: 'size',
         render: (d: number) => {
@@ -35,7 +36,7 @@ export class CsvList extends React.PureComponent<CsvListProps> {
         }
       },
       {
-        title:'Last Modified',
+        title: t('dashboard.colModified'),
         dataIndex: 'createTime',
         key: 'createTime',
         render: (d: Date) => {
@@ -44,7 +45,7 @@ export class CsvList extends React.PureComponent<CsvListProps> {
         }
       },
       {
-        title: 'Action',
+        title: t('dashboard.colAction'),
         key: 'ops',
         width: 110,
         render: (text: string, csv: Csv, index: number) => {
@@ -72,8 +73,8 @@ export class CsvList extends React.PureComponent<CsvListProps> {
               </Button>
 
               <Popconfirm
-                title="Sure to delete?"
-                okText="Delete"
+                title={t('data.deleteConfirmTitle')}
+                okText={t('data.deleteOk')}
                 onConfirm={() => { this.props.removeCSV(csv) }}
               >
                 <Button

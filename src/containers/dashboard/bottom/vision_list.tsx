@@ -6,6 +6,7 @@ import React from 'react';
 import EditInPlace from '@/components/edit_in_place';
 import { LazyImage } from '@/components/lazy_image';
 import { getStorageManager } from '@/services/storage';
+import { t } from '@/i18n';
 import { EyeOutlined, MenuFoldOutlined } from '@ant-design/icons';
 
 
@@ -46,16 +47,16 @@ export class VisionList extends React.PureComponent<VisionListProps> {
 
   actionMenuItems: MenuProps['items'] = [
     {
-      label: 'Duplicate',
+      label: t('editForm.duplicate'),
       key: 'duplicate'
     },
     {
-      label: 'Add name to target box',
+      label: t('dashboard.addNameToTarget'),
       key: 'name_to_target'
     },
     { type: 'divider' },  
     {
-      label: 'Delete',
+      label: t('common.delete'),
       key: 'delete'
     }
   ];
@@ -67,7 +68,7 @@ export class VisionList extends React.PureComponent<VisionListProps> {
 
     const columns = [
       {
-        title: 'Image',
+        title: t('dashboard.colImage'),
         dataIndex: 'fullPath',
         key: 'fullPath',
         width: 116,
@@ -87,7 +88,7 @@ export class VisionList extends React.PureComponent<VisionListProps> {
         }
       },
       {
-        title: 'Name',
+        title: t('dashboard.colName'),
         dataIndex: 'name',
         key: 'name',
         render: (name: string, vision: Vision) => {
@@ -122,7 +123,7 @@ export class VisionList extends React.PureComponent<VisionListProps> {
         }
       },
       {
-        title: 'Action',
+        title: t('dashboard.colAction'),
         key: 'ops',
         width: 100,
         render: (text: string, vision: Vision, index: number) => {

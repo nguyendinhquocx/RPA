@@ -14,6 +14,7 @@ import Sidepanel from './containers/sidepanel'
 import { isNoDisplay, isOcrInDesktopMode } from './recomputed'
 import { FocusArea } from './reducers/state'
 import { Actions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { store } from '@/redux'
 // calm theme override — must come AFTER the sidepanel styles above so the
 // neutral (white/black/grey) rules win over the legacy colored ones
@@ -86,7 +87,7 @@ class SidepanelApp extends Component {
       return (
         <div className="app no-display">
           <div className="sidepanel content">
-            <div className="status">Ui.Vision is in "No Display" mode now</div>
+            <div className="status">{t('dashboard.noDisplayStatus')}</div>
             <Button.Group className="simple-actions">
               <Button size="large" onClick={() => this.getPlayer().stop()}>
                 <span>Stop</span>

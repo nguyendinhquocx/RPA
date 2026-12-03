@@ -66,6 +66,7 @@ import { availableCommands, selectableCommands, selectableCommandsForDesktop, co
 import { FocusArea } from '../../reducers/state'
 import config from '../../config'
 import { cn, waitForRenderComplete } from '../../common/utils'
+import { t } from '@/i18n'
 import { getLicenseService } from '../../services/license'
 import { Feature } from '../../services/license/types'
 import { isCVTypeForDesktop } from '../../common/cv_utils'
@@ -146,7 +147,7 @@ class DashboardEditor extends React.Component {
         // the JSON source view does not carry the Script field — editing a
         // script macro there would silently drop the program on save
         if (type === 'source_view' && typeof this.props.editing.script === 'string' && !this.props.sourceErrMsg) {
-          message.info('JS script macros are edited in the JS view', 2)
+          message.info(t('macro.scriptInView'), 2)
           return
         }
 
@@ -345,10 +346,10 @@ class DashboardEditor extends React.Component {
 
         case 'setWindowSize': {
           return Modal.confirm({
-            title:  'Confirm',
-            content: 'Do you want to use the current browser dimensions?',
-            okText: 'Yes',
-            cancelText: 'No',
+            title:  t('editForm.windowSizeTitle'),
+            content: t('editForm.windowSizeBody'),
+            okText: t('common.yes'),
+            cancelText: t('common.no'),
             onOk: () => {
               return csIpc.ask('PANEL_GET_WINDOW_SIZE_OF_PLAY_TAB').then((size) => {
                 console.log('window size:>>', size)
@@ -1016,7 +1017,7 @@ class DashboardEditor extends React.Component {
               key: "cut",
               label: (
                 <>
-                  <span>Cut</span>
+                  <span>{t('macro.cut')}</span>
                   <span className="shortcut">{ctrlKey}X</span>
                 </>
               ),
@@ -1026,7 +1027,7 @@ class DashboardEditor extends React.Component {
               key: "copy",
               label: (
                 <>
-                  <span>Copy</span>
+                  <span>{t('macro.copy')}</span>
                   <span className="shortcut">{ctrlKey}C</span>
                 </>
               ),
@@ -1036,7 +1037,7 @@ class DashboardEditor extends React.Component {
                 key: "paste",
                 label: (
                   <>
-                    <span>Paste</span>
+                    <span>{t('macro.paste')}</span>
                     <span className="shortcut">{ctrlKey}V</span>
                   </>
                 ),
@@ -1046,7 +1047,7 @@ class DashboardEditor extends React.Component {
                 key: "delete",
                 label: (
                   <>
-                    <span>Delete</span>
+                    <span>{t('macro.deleteCmd')}</span>
                   </>
                 ),
                 disabled: !getLicenseService().canPerform(Feature.Edit)
@@ -1058,7 +1059,7 @@ class DashboardEditor extends React.Component {
                 key: "insert",
                 label: (
                   <>
-                    <span>Insert new line</span>
+                    <span>{t('macro.insertNewLine')}</span>
                   </>
                 ),
                 disabled: !getLicenseService().canPerform(Feature.Edit)
@@ -1070,7 +1071,7 @@ class DashboardEditor extends React.Component {
                 key: "jump_to_source_code",
                 label: (
                   <>
-                    <span>Jump to source code</span>
+                    <span>{t('macro.jumpToSource')}</span>
                   </>
                 )
               },
@@ -1078,7 +1079,7 @@ class DashboardEditor extends React.Component {
                 key: isBreakpoint ? 'remove_breakpoint' : 'add_breakpoint',
                 label: (
                   <>
-                    <span>{isBreakpoint ? 'Remove breakpoint' : 'Add breakpoint'}</span>
+                    <span>{isBreakpoint ? t('macro.removeBreakpoint') : t('macro.addBreakpoint')}</span>
                   </>
                 )
               },
@@ -1089,7 +1090,7 @@ class DashboardEditor extends React.Component {
                 key: "run_line",
                 label: (
                   <>
-                    <span>Execute this command</span>
+                    <span>{t('macro.executeCmd')}</span>
                   </>
                 )
               },
@@ -1097,7 +1098,7 @@ class DashboardEditor extends React.Component {
                 key: "play_from_here_keep_variables",
                 label: (
                   <>
-                    <span>Play from here and keep variables</span>
+                    <span>{t('macro.playFromHere')}</span>
                   </>
                 )
               },
@@ -1105,7 +1106,7 @@ class DashboardEditor extends React.Component {
                 key: "play_to_here",
                 label: (
                   <>
-                    <span>Play to this point</span>
+                    <span>{t('macro.playToHere')}</span>
                   </>
                 )
               },
@@ -1113,7 +1114,7 @@ class DashboardEditor extends React.Component {
                 key: "record_from_here",
                 label: (
                   <>
-                    <span>Record from here</span>
+                    <span>{t('dashboard.recordFromHere')}</span>
                   </>
                 ),
                 disabled: !getLicenseService().canPerform(Feature.Record)
@@ -1122,7 +1123,7 @@ class DashboardEditor extends React.Component {
                 key: "jump_to_image",
                 label: (
                   <>
-                    <span>Jump to image</span>
+                    <span>{t('dashboard.jumpToImage')}</span>
                   </>
                 ),
                 disabled: target_item.indexOf('.png') === -1
@@ -1378,7 +1379,7 @@ class DashboardEditor extends React.Component {
                   this.props.insertCommand(newCommand, commands.length)
                 }}
                 >
-                Add
+                {t('editForm.add')}
               </div>
               )
 
@@ -1418,23 +1419,23 @@ class DashboardEditor extends React.Component {
             <Column
               headerRenderer={this.headerRenderer}
               dataKey="cmd"
-              label="Command"
+              label={t('macro.colCommand')}
               width={columnWidths.cmd * tableWidth * headerWidthPatchFactor}
             />  
             <Column
               headerRenderer={this.headerRenderer}
               dataKey="target"
-              label="Target"
+              label={t('macro.colTarget')}
               width={columnWidths.target * tableWidth * headerWidthPatchFactor}
             />  
             <Column
               dataKey="value"
-              label="Value"
+              label={t('macro.colValue')}
               width={columnWidths.value * tableWidth * headerWidthPatchFactor}
             />
             <Column
               dataKey="ops"
-              label="Ops"
+              label={t('dashboard.colAction')}
               width={columnWidths.opsFixed + 20}
             /> 
           </RcvTable>
@@ -1452,11 +1453,11 @@ class DashboardEditor extends React.Component {
 
     const columns = [
       { title: '',         dataIndex: 'serial',   key: 'serial',  width: 40 },
-      { title: 'Command',  dataIndex: 'cmd',      key: 'cmd',     width: 130 },
-      { title: 'Target',   dataIndex: 'target',   key: 'target',  width: 250, ellipsis: true },
-      { title: 'Value',    dataIndex: 'value',    key: 'value',   ellipsis: true },
+      { title: t('macro.colCommand'),  dataIndex: 'cmd',      key: 'cmd',     width: 130 },
+      { title: t('macro.colTarget'),   dataIndex: 'target',   key: 'target',  width: 250, ellipsis: true },
+      { title: t('macro.colValue'),    dataIndex: 'value',    key: 'value',   ellipsis: true },
       {
-        title: 'Ops',
+        title: t('dashboard.colAction'),
         key: 'ops',
         width: 80,
         render: (text, record, index) => {
@@ -1496,7 +1497,7 @@ class DashboardEditor extends React.Component {
 
           this.props.insertCommand(newCommand, commands.length)
         }}>
-          Add
+          {t('editForm.add')}
         </div>
       ),
       onRowClick: (record, index, e) => {
@@ -1537,8 +1538,8 @@ class DashboardEditor extends React.Component {
     // rather than silently hiding half of it.
     const isScriptMacro = this.props.scriptViewActive
     const otherKindNote = isScriptMacro
-      ? 'This is a JS script macro — the Table and Source views edit command-table macros.'
-      : 'This is a command-table macro — the JS view edits JS script macros.'
+      ? t('dashboard.noteScriptMacro')
+      : t('dashboard.noteTableMacro')
 
     // sparkle while the AI chat agent drives a run — the same marker the side
     // panel puts on its Macro tab, so the IDE user also sees WHO started the
@@ -1547,7 +1548,7 @@ class DashboardEditor extends React.Component {
     const aiRunning = !!(ui && ui.aiRunningMacro)
     const tabLabel = (label, disabled, isAiTab) => {
       if (disabled)             return <Tooltip title={otherKindNote}><span>{label}</span></Tooltip>
-      if (aiRunning && isAiTab) return <Tooltip title="The AI is running this macro"><span>{label} ✨</span></Tooltip>
+      if (aiRunning && isAiTab) return <Tooltip title={t('status.macroAiTitle')}><span>{label} ✨</span></Tooltip>
       return label
     }
 
@@ -1562,7 +1563,7 @@ class DashboardEditor extends React.Component {
             // defaultActiveKey="1"
             items={[
               {
-                label: tabLabel('Table View', isScriptMacro, !isScriptMacro),
+                label: tabLabel(t('dashboard.tabTable'), isScriptMacro, !isScriptMacro),
                 disabled: isScriptMacro,
                 key: 'table_view',
                 children: (
@@ -1573,13 +1574,13 @@ class DashboardEditor extends React.Component {
 
                     <div className="form-group fields-wrapper" style={{ marginBottom: 0 }}>
                       <Form>
-                        <Form.Item label="Command" labelCol={{ span: 4 }} wrapperCol={{ span: 20 }}>
+                        <Form.Item label={t('editForm.labelCommand')} labelCol={{ span: 4 }} wrapperCol={{ span: 20 }}>
                           <div className="flex-row" ref={this.cmdInputRef}>
                             <Select
                               
                               showSearch
                               optionFilterProp="children"
-                              placeholder="command"
+                              placeholder={t('editForm.placeholderCommand')}
                               disabled={!isCmdEditable}
                               value={selectedCmd && selectedCmd.cmd}
                               onChange={(value) => this.onDetailChange('cmd', value)}
@@ -1620,12 +1621,12 @@ class DashboardEditor extends React.Component {
                                   href={`https://go.ui.vision/?cmd=${selectedCmd.cmd.toLowerCase()}`}
                                   target="_blank"
                                 >
-                                  Info for this command
+                                  {t('dashboard.cmdInfoLink')}
                                 </a>
                               ) : <span></span>}
                               <Button
                                 style={{ padding: '0 10px' }}
-                                title="Toggle comment"
+                                title={t('editForm.toggleComment')}
                                 disabled={!isCmdEditable}
                                 onClick={() => {
                                   this.props.toggleCommentOnSelectedCommand()
@@ -1636,12 +1637,12 @@ class DashboardEditor extends React.Component {
                             </div>
                           </div>
                         </Form.Item>
-                        <Form.Item label="Target" className="target-row" labelCol={{ span: 4 }} wrapperCol={{ span: 20 }}>
+                        <Form.Item label={t('editForm.labelTarget')} className="target-row" labelCol={{ span: 4 }} wrapperCol={{ span: 20 }}>
                           <div className="flex-row">
                             {shouldUseNormalInputForTarget ? (
                               <Input
                                 style={{ flex: 1, maxWidth: '60%', marginRight: '10px' }}
-                                placeholder="target"
+                                placeholder={t('editForm.placeholderTarget')}
                                 disabled={!isCmdEditable}
                                 value={selectedCmd && selectedCmd.target}
                                 onChange={(e) => this.onDetailChange('target', e.target.value)}
@@ -1664,7 +1665,7 @@ class DashboardEditor extends React.Component {
                               <div className="textarea-wrapper">
                                 <Input.TextArea
                                   rows={2}
-                                  placeholder="target"
+                                  placeholder={t('editForm.placeholderTarget')}
                                   disabled={!isCmdEditable}
                                   value={selectedCmd && selectedCmd.target}
                                   onChange={(e) => this.onDetailChange('target', e.target.value)}
@@ -1674,7 +1675,7 @@ class DashboardEditor extends React.Component {
                                 <DoubleRightOutlined
                                   type="arrows-alt"
                                   className="open-full-editor"
-                                  title="Open full editor"
+                                  title={t('dashboard.openFullEditor')}
                                   onClick={() => {
                                     this.setState({
                                       targetEditor: {
@@ -1692,35 +1693,35 @@ class DashboardEditor extends React.Component {
                               onClick={this.onToggleSelect}
                             >
                               {isInspecting
-                                ? (<span>{(selectedCmdIsVisualSearch ? '👁' : '') + 'Cancel'}</span>)
-                                : (<span>{selectedCmdIsVisualSearch ? '👁Select image' : 'Select element'}</span>)
+                                ? (<span>{(selectedCmdIsVisualSearch ? '👁' : '') + t('common.cancel')}</span>)
+                                : (<span>{selectedCmdIsVisualSearch ? t('editForm.selectImageVision') : t('editForm.selectElement')}</span>)
                               }
                             </Button>
                             <Button
                               disabled={!editable || !isFindEnabled}
                               onClick={this.onClickFind}
                             >
-                              {(selectedCmdIsVisualSearch ? '👁' : '') + 'Find'}
+                              {(selectedCmdIsVisualSearch ? '👁' : '') + t('editForm.find')}
                             </Button>
                           </div>
                         </Form.Item>
-                        <Form.Item label="Value" labelCol={{ span: 4 }} wrapperCol={{ span: 20 }}>
+                        <Form.Item label={t('editForm.labelValue')} labelCol={{ span: 4 }} wrapperCol={{ span: 20 }}>
                           <Input
                             disabled={!isCmdEditable}
                             value={selectedCmd && selectedCmd.value}
                             onChange={(e) => this.onDetailChange('value', e.target.value)}
                             style={{ width: '100%' }}
-                            placeholder="value"
+                            placeholder={t('editForm.placeholderValue')}
                             size="default"
                           />
                         </Form.Item>
-                        <Form.Item label="Description" labelCol={{ span: 4 }} wrapperCol={{ span: 20 }} style={{ marginBottom: 0 }}>
+                        <Form.Item label={t('editForm.labelDescription')} labelCol={{ span: 4 }} wrapperCol={{ span: 20 }} style={{ marginBottom: 0 }}>
                           <Input
                             disabled={!isCmdEditable}
                             value={selectedCmd && selectedCmd.description}
                             onChange={(e) => this.onDetailChange('description', e.target.value)}
                             style={{ width: '100%' }}
-                            placeholder="description"
+                            placeholder={t('editForm.placeholderDescription')}
                             size="default"
                           />
                         </Form.Item>
@@ -1730,7 +1731,7 @@ class DashboardEditor extends React.Component {
                 )
               },
               {
-                label: tabLabel('Source View (JSON)', isScriptMacro),
+                label: tabLabel(t('dashboard.tabSource'), isScriptMacro),
                 disabled: isScriptMacro,
                 key: 'source_view',
                 className: "source-view",
@@ -1773,7 +1774,7 @@ class DashboardEditor extends React.Component {
               },
 
               {
-                label: tabLabel('JS View', !isScriptMacro, isScriptMacro),
+                label: tabLabel(t('dashboard.tabJs'), !isScriptMacro, isScriptMacro),
                 disabled: !isScriptMacro,
                 key: 'script_view',
                 // Mount the editor ONLY for an actual script macro. As a
@@ -1802,7 +1803,7 @@ class DashboardEditor extends React.Component {
               }}
             >
               <ComputerSvg />
-              <span>Desktop mode</span>
+              <span>{t('dashboard.desktopMode')}</span>
             </div>
           ) : <div
               className="vision-type"
@@ -1811,7 +1812,7 @@ class DashboardEditor extends React.Component {
               }}
             >
               <BrowserSvg />
-            <span>Browser mode</span>
+            <span>{t('dashboard.browserMode')}</span>
         </div>}
         </div>
  

@@ -12,6 +12,7 @@ import DashboardPage from './containers/dashboard'
 import AiChat from './containers/sidepanel/components/ai_chat'
 import { resizeIdeWindowForAiChat } from './ext/common/tab'
 import { Actions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { store } from './redux'
 
 import './app.scss'
@@ -97,8 +98,8 @@ class App extends Component {
           onDragEnd={this.onAiResizeDragEnd}
         />
         <div className="ide-ai-chat-title">
-          <span>AI Chat ✨</span>
-          <Button type="text" size="small" title="Hide AI Chat" onClick={this.onCloseAiChat}>✕</Button>
+          <span>{t('tabs.aiChat')} ✨</span>
+          <Button type="text" size="small" title={t('dashboard.hideAiChat')} onClick={this.onCloseAiChat}>✕</Button>
         </div>
         <AiChat renderStatus={this.renderAiChatStatus} />
       </aside>
@@ -182,16 +183,16 @@ class App extends Component {
       return (
         <div className="app no-display">
           <div className="content">
-            <div className="status">Ui.Vision is in "No Display" mode now</div>
+            <div className="status">{t('dashboard.noDisplayStatus')}</div>
             <Button.Group className="simple-actions">
               <Button size="large" onClick={() => this.getPlayer().stop()}>
-                <span>Stop</span>
+                <span>{t('dashboard.stop')}</span>
               </Button>
                 <Button
                   size="large"
                   onClick={this.showGUI}
                 >
-                  <span>Show GUI</span>
+                  <span>{t('dashboard.showGui')}</span>
                 </Button>
             </Button.Group>
           </div>
@@ -202,10 +203,10 @@ class App extends Component {
     return (
       <div className={cn('app', 'with-sidebar')} ref={el => { this.$app = el }}>
         <div className="backup-alert">
-          <span>Do you want to run the automated backup?</span>
+          <span>{t('dashboard.backupAsk')}</span>
           <span className="backup-actions">
-            <Button type="primary" onClick={this.onClickBackup}>Yes</Button>
-            <Button onClick={this.onClickNoBackup}>No</Button>
+            <Button type="primary" onClick={this.onClickBackup}>{t('common.yes')}</Button>
+            <Button onClick={this.onClickNoBackup}>{t('common.no')}</Button>
           </span>
         </div>
         <div className="app-inner">
@@ -225,16 +226,16 @@ class App extends Component {
         {this.props.ocrInDesktopMode ? (
           <div className="app no-display ocr-overlay">
             <div className="content">
-              <div className="status">Desktop OCR in progress</div>
+              <div className="status">{t('dashboard.ocrInProgress')}</div>
               <Button.Group className="simple-actions">
                 <Button size="large" onClick={() => this.getPlayer().stop()}>
-                  <span>Stop</span>
+                  <span>{t('dashboard.stop')}</span>
                 </Button>
                 <Button
                   size="large"
                   onClick={() => this.showGUIForOCR()}
                 >
-                  <span>Show GUI</span>
+                  <span>{t('dashboard.showGui')}</span>
                 </Button>
               </Button.Group>
             </div>

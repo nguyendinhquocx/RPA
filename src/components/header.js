@@ -22,6 +22,7 @@ import { faForwardStep } from "@fortawesome/free-solid-svg-icons/faForwardStep";
 import "antd/dist/reset.css";
 import * as actions from "../actions";
 import { Actions as simpleActions } from "../actions/simple_actions";
+import { t } from "@/i18n";
 import * as C from "../common/constant";
 import { isCVTypeForDesktop } from "../common/cv_utils";
 import { getPlayer, Player } from "../common/player";
@@ -102,8 +103,7 @@ class Header extends React.Component {
 
   onToggleRecord = async () => {
     if (isCVTypeForDesktop(this.props.config.cvScope)) {
-      const msg =
-        "Recording is only available for browser automation. Desktop automation macros are created by adding XClick and other visual commands step by step.";
+      const msg = t("macro.recBrowserOnly");
 
       this.props.addLog("warning", msg);
       return message.warn(msg, 2.5);
@@ -111,9 +111,7 @@ class Header extends React.Component {
 
     const tabInfo = await this.getCurrentRecordedtab();
     if (!tabInfo || !/^(https?:|file:)/.test(tabInfo.url)) {
-      return message.error(
-        "Web recording works only on normal browser pages. For other pages, please use desktop automation."
-      );
+      return message.error(t("macro.webRecordingOnly"));
     }
 
     if (this.props.status === C.APP_STATUS.RECORDER) {
@@ -203,10 +201,10 @@ class Header extends React.Component {
           (permissionGranted) => {
             if (!permissionGranted) { 
               Modal.confirm({
-                title: "Grant Permission To Replay Macros",
-                content: `Ui.Vision is an open-source tool for automating tasks. To replay macros, it requires permission from Firefox to 'access data in all tabs'. If you click 'OK', Ui.Vision will open the Firefox permission dialog, allowing you to provide this permission. Continue?`,
-                okText: "Continue",
-                cancelText: "Cancel",
+                title: t("dashboard.firefoxPermTitle"),
+                content: t("dashboard.firefoxPermBody"),
+                okText: t("dashboard.firefoxPermOk"),
+                cancelText: t("common.cancel"),
                 onOk: () => { 
                   Ext.permissions.request({origins: ['<all_urls>']}).then((result) => {
                     console.log('permission result:>>', result)  
@@ -351,8 +349,7 @@ class Header extends React.Component {
     const { hasUnsaved } = this.props;
     if (hasUnsaved) {
       // Note: Chrome is showing the default message anyway
-      const promptMessage =
-        "You have unsaved Changes. Do you want to save before leaving application?";
+      const promptMessage = t("dashboard.unsavedBeforeUnload");
       event.returnValue = promptMessage;
       return promptMessage;
     }
@@ -390,7 +387,7 @@ class Header extends React.Component {
     const renderInner = () => {
       switch (status) {
         case C.APP_STATUS.RECORDER:
-          return "Recording";
+          return t("status.recording");
 
         case C.APP_STATUS.PLAYER: {
           switch (player.status) {
@@ -417,22 +414,33 @@ class Header extends React.Component {
                 isScriptRunning() ||
                 typeof (this.props.editing && this.props.editing.script) === 'string';
               const parts = scriptRun
-                ? [scriptLine ? `Line ${scriptLine}` : "Running"]
+                ? [scriptLine ? t("status.line", { line: scriptLine }) : t("status.running")]
                 : [
-                    `Line ${nextCommandIndex + 1}`,
-                    `Round ${currentLoop}/${loops}`,
+                    t("status.line", { line: nextCommandIndex + 1 }),
+                    t("status.round", { current: currentLoop, total: loops }),
                   ];
 
               if (timeoutStatus && timeoutStatus.type && timeoutStatus.total) {
                 const { type, total, past } = timeoutStatus;
-                parts.unshift(`${type} ${past / 1000}s (${total / 1000})`);
+                // classic wait kinds map to dict entries — same set the side
+                // panel status bar maps; unknown kinds fall back to the raw type
+                const kindMap = {
+                  'pause': () => t("status.waitKindPause"),
+                  'delay': () => t("status.waitKindDelay"),
+                  'OCR in progress': () => t("status.waitKindOcr"),
+                  'Tag waiting': () => t("status.waitKindTag"),
+                  'Vision waiting': () => t("status.waitKindVision"),
+                  'wait': () => t("status.waitKindPage")
+                };
+                const kindText = kindMap[type] ? kindMap[type]() : type;
+                parts.unshift(t("dashboard.timeoutCount", { kind: kindText, past: past / 1000, total: total / 1000 }));
               }
 
               return parts.join(" | ");
             }
 
             case C.PLAYER_STATUS.PAUSED:
-              return "Player paused";
+              return t("status.paused");
 
             default:
               return "";
@@ -455,7 +463,7 @@ class Header extends React.Component {
         <div className="actions">
           <Button onClick={this.onToggleRecord} style={{ color: "#ff0000" }}>
             <FontAwesomeIcon icon={faCircleDot} />
-            <span> Stop Record</span>
+            <span> {t("macro.recStop")}</span>
           </Button>
         </div>
       );
@@ -469,23 +477,23 @@ class Header extends React.Component {
           <Button.Group>
             {this.state.scriptStatus === "paused" ? (
               // icon-only: keep it visually lighter than Stop/Resume
-              <Button title="Step: run the next script line, stay paused" onClick={() => stepScript()}>
+              <Button title={t("dashboard.stepTitleScript")} onClick={() => stepScript()}>
                 <FontAwesomeIcon icon={faForwardStep} />
               </Button>
             ) : null}
-            <Button title="Stop" onClick={() => stopScript()}>
+            <Button title={t("controlbar.stopTitle")} onClick={() => stopScript()}>
               <FontAwesomeIcon icon={faCircleStop} />
-              <span> Stop</span>
+              <span> {t("dashboard.stop")}</span>
             </Button>
             {this.state.scriptStatus === "paused" ? (
-              <Button type="primary" title="Resume" onClick={() => resumeScript()}>
+              <Button type="primary" title={t("controlbar.resumeTitle")} onClick={() => resumeScript()}>
                 <FontAwesomeIcon icon={faCirclePlay} />
-                <span> Resume</span>
+                <span> {t("dashboard.resume")}</span>
               </Button>
             ) : (
-              <Button title="Pause at the next script line" onClick={() => pauseScript()}>
+              <Button title={t("controlbar.pauseTitleScript")} onClick={() => pauseScript()}>
                 <FontAwesomeIcon icon={faCirclePause} />
-                <span> Pause</span>
+                <span> {t("dashboard.pause")}</span>
               </Button>
             )}
           </Button.Group>
@@ -498,13 +506,13 @@ class Header extends React.Component {
         return (
           <div className="actions">
             <Button.Group>
-              <Button title="Stop" onClick={() => this.getPlayer().stop()}>
+              <Button title={t("controlbar.stopTitle")} onClick={() => this.getPlayer().stop()}>
                 <FontAwesomeIcon icon={faCircleStop} />
-                <span> Stop</span>
+                <span> {t("dashboard.stop")}</span>
               </Button>
-              <Button title="Pause" onClick={() => this.getPlayer("testCase").pause()}>
+              <Button title={t("dashboard.pause")} onClick={() => this.getPlayer("testCase").pause()}>
                 <FontAwesomeIcon icon={faCirclePause} />
-                <span> Pause</span>
+                <span> {t("dashboard.pause")}</span>
               </Button>
             </Button.Group>
           </div>
@@ -516,17 +524,17 @@ class Header extends React.Component {
           <div className="actions">
             <Button.Group>
               {this.props.player.mode === C.PLAYER_MODE.TEST_CASE ? (
-                <Button title="Step: run the next command, stay paused" onClick={() => this.getPlayer("testCase").resume(true)}>
+                <Button title={t("dashboard.stepTitleCmd")} onClick={() => this.getPlayer("testCase").resume(true)}>
                   <FontAwesomeIcon icon={faForwardStep} />
                 </Button>
               ) : null}
-              <Button title="Stop" onClick={() => this.getPlayer().stop()}>
+              <Button title={t("controlbar.stopTitle")} onClick={() => this.getPlayer().stop()}>
                 <FontAwesomeIcon icon={faCircleStop} />
-                <span> Stop</span>
+                <span> {t("dashboard.stop")}</span>
               </Button>
-              <Button type="primary" title="Resume" onClick={() => this.getPlayer("testCase").resume()}>
+              <Button type="primary" title={t("controlbar.resumeTitle")} onClick={() => this.getPlayer("testCase").resume()}>
                 <FontAwesomeIcon icon={faCirclePlay} />
-                <span> Resume</span>
+                <span> {t("dashboard.resume")}</span>
               </Button>
             </Button.Group>
           </div>
@@ -542,33 +550,33 @@ class Header extends React.Component {
             <Button
               disabled={!getLicenseService().canPerform(Feature.Record)}
               title={this.props.isScriptView
-                ? "Record — browser actions are appended to the script as uiv.* lines"
-                : "Record"}
+                ? t("macro.recTitleScript")
+                : t("dashboard.recordTitle")}
               onClick={this.onToggleRecord}
             >
               <FontAwesomeIcon icon={faCircleDot} />
-              <span> Record</span>
+              <span> {t("macro.recTitle")}</span>
             </Button>
 
             <Button.Group className="play-actions">
-              <Button type="primary" title="Play the macro" onClick={() => this.playCurrentMacro(false)}>
+              <Button type="primary" title={t("dashboard.playTitle")} onClick={() => this.playCurrentMacro(false)}>
                 <FontAwesomeIcon icon={faCirclePlay} />
-                <span> Play</span>
+                <span> {t("controlbar.play")}</span>
               </Button>
               <Button
                 title={this.isScriptMacro()
-                  ? "Step: start the script paused at the first line — then step through it line by line"
-                  : "Step: play one command at a time"}
+                  ? t("dashboard.stepTitleScript")
+                  : t("dashboard.stepTitleCmd")}
                 onClick={() => this.playCurrentMacro(true)}
               >
                 <FontAwesomeIcon icon={faForwardStep} />
               </Button>
               {/* constant row like the sidebar: Pause/Stop always visible,
                   disabled while nothing runs */}
-              <Button title="Pause" disabled>
+              <Button title={t("dashboard.pause")} disabled>
                 <FontAwesomeIcon icon={faCirclePause} />
               </Button>
-              <Button title="Stop" disabled>
+              <Button title={t("dashboard.stop")} disabled>
                 <FontAwesomeIcon icon={faCircleStop} />
               </Button>
             </Button.Group>
@@ -590,12 +598,10 @@ class Header extends React.Component {
               content={
                 <div className="ai-chat-hint">
                   <p>
-                    <strong>AI Chat</strong> — tell the AI what to automate.
-                    It builds the macro, runs it and fixes it until it works.
-                    This button shows/hides the chat.
+                    <strong>{t("tabs.aiChat")}</strong>{t("dashboard.aiChatHintBody")}
                   </p>
                   <Button size="small" type="primary" onClick={this.dismissAiChatHint}>
-                    Got it
+                    {t("hint.gotIt")}
                   </Button>
                 </div>
               }
@@ -608,13 +614,13 @@ class Header extends React.Component {
                   attention: this.state.aiIconAttention && !this.isAiChatOpen(),
                 })}
                 type={this.isAiChatOpen() ? "primary" : "default"}
-                title={this.isAiChatOpen() ? "Hide AI Chat" : "Show AI Chat"}
+                title={this.isAiChatOpen() ? t("dashboard.hideAiChat") : t("dashboard.showAiChat")}
                 onClick={this.onToggleAiChat}
               >
                 ✨
               </Button>
             </Popover>
-            <Button shape="circle" title="Settings" onClick={() => openSettings()}>
+            <Button shape="circle" title={t("controlbar.settingsTitle")} onClick={() => openSettings()}>
               <SettingOutlined />
             </Button>
           </div>
@@ -654,17 +660,17 @@ class Header extends React.Component {
     const klass = hasUnsaved ? "unsaved" : "";
 
     const saveBtnState = {
-      text: src ? "Save" : "Save..",
+      text: src ? t("common.save") : t("dashboard.saveDots"),
       disabled: !hasUnsaved,
     };
 
     return (
       <div className="select-case">
         <span
-          title={src ? src.name : "Untitled"}
+          title={src ? src.name : t("status.untitled")}
           className={"test-case-name " + klass}
         >
-          {src ? src.name : "Untitled"}
+          {src ? src.name : t("status.untitled")}
         </span>
 
         {!isPlayerStopped ? null : (

@@ -183,7 +183,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     const summary = (status: 'running' | 'done'): SelfTestSummary => ({
       status, startedAt, finishedAt: status === 'done' ? new Date().toISOString() : null,
       allOk: results.every(r => r.ok), problems: results.filter(r => !r.ok).map(r => r.label + ': ' + r.title), results,
-      environment: 'Ui.Vision ' + Ext.runtime.getManifest().version + ', ' + browser + ', ' + OS_KEY + ', host ' + (this.state.hostVersion || getXModuleVersion() || 'not connected') + ', devicePixelRatio ' + window.devicePixelRatio
+      environment: 'RPA ' + Ext.runtime.getManifest().version + ', ' + browser + ', ' + OS_KEY + ', host ' + (this.state.hostVersion || getXModuleVersion() || 'not connected') + ', devicePixelRatio ' + window.devicePixelRatio
     })
     const publish = async (status: 'running' | 'done') => {
       const s = summary(status)
