@@ -68,6 +68,13 @@ function collectInventory () {
 // ---------------------------------------------------------------------------
 
 // JSX attribute names whose string value is user-visible chrome.
+// JSX attribute names whose string value is user-visible chrome.
+// KNOWN ACCEPTED FALSE-NEGATIVES (documented, not bugs): expression-typed
+// attribute values that reach the visible attribute only through a call
+// (title={format('...')}) are stopped by the CallExpression wall in
+// insideJsxExpression, and input type given as an expression (type={'submit'})
+// escapes the static type check of the value rule below — both are invisible
+// to a static scan and stay manually reviewed.
 const UI_ATTRS = new Set(['title', 'placeholder', 'okText', 'cancelText', 'alt', 'aria-label', 'aria-description', 'label'])
 // JSX attribute names that hold engine/config strings, never chrome.
 const SKIP_ATTRS = new Set(['prompt'])
@@ -166,8 +173,10 @@ function scanSource (code, relFile) {
   const ast = parse(code, relFile)
   const findings = []
 
-  const add = (node, kind, text) => {
-    if (!hasChromeText(text)) return
+  // raw push without the chrome-text filter — kinds whose VALUE is by nature
+  // not prose (hex color literals) must not be silently dropped by a text
+  // heuristic that requires two adjacent letters
+  const addRaw = (node, kind, text) => {
     findings.push({
       file: relFile,
       line: node.loc ? node.loc.start.line : 0,
@@ -175,6 +184,11 @@ function scanSource (code, relFile) {
       text: text.trim(),
       quoted: quoted(text.trim())
     })
+  }
+
+  const add = (node, kind, text) => {
+    if (!hasChromeText(text)) return
+    addRaw(node, kind, text)
   }
 
   traverse(ast, {
@@ -191,6 +205,8 @@ function scanSource (code, relFile) {
       }
       // <input type="submit|button|reset" value="…"> renders the value as
       // button text; every other value (Select options, data inputs) is state.
+      // Accepted false-negative (see the UI_ATTRS note): expression-typed
+      // type={...} cannot be resolved statically and stays unflagged.
       if (name === 'value') {
         const opening = path.parentPath
         if (!opening || !opening.isJSXOpeningElement()) return
@@ -240,8 +256,10 @@ function scanSource (code, relFile) {
     StringLiteral (path) {
       // Raw hex colors must not appear in component code — color lives in
       // sidePanelTheme tokens and the theme scss files (calm single source).
+      // addRaw: a hex literal is chrome BY KIND, not by prose shape — the
+      // two-letter text heuristic would otherwise dead-code this whole gate.
       if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(path.node.value)) {
-        add(path.node, 'hex', path.node.value)
+        addRaw(path.node, 'hex', path.node.value)
         return
       }
       // Any string literal that ends up rendered inside JSX (children,
@@ -415,6 +433,22 @@ function applyWhitelist (findings, whitelist) {
   })
 }
 
+// entries that matched nothing — dead weight that hides intent (which literal
+// is REALLY exempt?) and drifts as lines move. Reported by main; the file is
+// expected to stay clean of them.
+function findUnusedWhitelistEntries (findings, whitelist) {
+  const remaining = whitelist.map((w) => ({ w, used: false }))
+  findings.forEach((f) => {
+    const idx = remaining.findIndex(({ w, used }) =>
+      !used &&
+      f.file === w.file && f.line === w.line && f.text === w.string &&
+      (!w.kind || f.kind === w.kind)
+    )
+    if (idx !== -1) remaining[idx].used = true
+  })
+  return remaining.filter((r) => !r.used).map((r) => `${r.w.file}:${r.w.line} [${r.w.kind || 'any'}] ${JSON.stringify(r.w.string)}`)
+}
+
 // ---------------------------------------------------------------------------
 // Mutation self-test — the audit must be able to fail.
 // ---------------------------------------------------------------------------
@@ -508,20 +542,29 @@ const x = t(k)`, 'fixture.js')
 
   // 9b. String concatenation in JSX children and visible attributes renders
   //     its literal pieces — MUST be caught. The same concat feeding a
-  //     className call must stay exempt.
+  //     className call must stay exempt (real word tokens, not fragments —
+  //     a fragment like 'a-' would pass the chrome-text filter regardless).
   const f9f = scanSource(`<div>{'Hello ' + name}</div>`, 'fixture.jsx')
   expect('concatenated JSX children must be flagged', f9f.some((f) => f.kind === 'jsx-expr-string' && f.text === 'Hello'))
   const f9g = scanSource(`<button title={'Open ' + name}/>`, 'fixture.jsx')
   expect('concatenated visible attribute must be flagged', f9g.some((f) => f.kind === 'jsx-expr-string' && f.text === 'Open'))
-  const f9h = scanSource(`<div className={'a-' + variant}/>`, 'fixture.jsx')
-  expect('concatenated className tokens must not be flagged', !f9h.some((f) => f.text.includes('a-')))
+  const f9h = scanSource(`<div className={'button-primary ' + variant}/>`, 'fixture.jsx')
+  expect('concatenated className tokens must not be flagged', !f9h.some((f) => f.text.includes('button-primary')))
 
   // 9c. Visible input values (submit/button/reset) are chrome; state values
-  //     (Select options, data inputs) are not.
+  //     (Select options, text/data inputs) are not.
   const f9i = scanSource(`<input type="submit" value="send_form"/>`, 'fixture.jsx')
   expect('submit input value must be flagged', f9i.some((f) => f.kind === 'jsx-attr' && f.text === 'send_form'))
-  const f9j = scanSource(`<><Select.Option value='all_items'/><input value={name}/></>`, 'fixture.jsx')
-  expect('state value props must not be flagged', !f9j.some((f) => f.text === 'all_items'))
+  const f9j = scanSource(`<><Select.Option value='all_items'/><input type="text" value="user_name"/></>`, 'fixture.jsx')
+  expect('state value props must not be flagged', !f9j.some((f) => f.text === 'all_items' || f.text === 'user_name'))
+
+  // 12. Hex literals are chrome BY KIND — flagged even though they carry no
+  //     prose (this gate used to be dead code behind the text filter), and a
+  //     matching whitelist entry consumes the finding.
+  const f12 = scanSource(`const c = '#238653'`, 'fixture.js')
+  expect('hex literal must be flagged', f12.some((f) => f.kind === 'hex' && f.text === '#238653'))
+  const wl12 = [{ file: 'fixture.js', line: f12[0].line, string: '#238653', reason: 'self-test', kind: 'hex' }]
+  expect('whitelisted hex must pass', applyWhitelist(f12, wl12).length === 0)
 
   // 10. A concatenated toast MUST be caught ('Saved ' + n).
   const f10 = scanSource(`message.success('Created folder ' + name)`, 'fixture.js')
@@ -575,6 +618,11 @@ function main () {
     const raw = sources.flatMap((s) => scanSource(s.code, s.file))
     const findings = applyWhitelist(raw, whitelist)
     report.push(`coverage: ${raw.length} raw chrome-text findings, ${raw.length - findings.length} whitelisted, ${findings.length} remaining`)
+    const unusedEntries = findUnusedWhitelistEntries(raw, whitelist)
+    if (unusedEntries.length) {
+      report.push(`whitelist entries with NO matching finding (${unusedEntries.length}) — prune or fix line drift:`)
+      unusedEntries.forEach((u) => report.push('    ' + u))
+    }
     for (const f of findings) {
       errors.push(`${f.file}:${f.line} [${f.kind}] ${f.quoted}`)
     }
