@@ -71,16 +71,6 @@
       background: $bgRunning
     }
 
-    &.success {
-      & > .tree-node-content {
-        background: $bgSuccess;
-      }
-
-      &.blur > .tree-node-content {
-        background: fade-out($color: $bgSuccess, $amount: 0.4);
-      }
-    }
-
     &.error {
       & > .tree-node-content {
         background: $bgError;
@@ -102,17 +92,13 @@
     }
 
     &.selected {
-      & > .tree-node-content {
-        background:  $bgSelected;
-      }
-
-      &.blur > .tree-node-content {
-        background: fade-out($color: $bgSelected, $amount: 0.4);
+      // Selection is communicated by the filename weight, not a yellow row.
+      > .tree-node-content .file-node-title-file {
+        font-weight: 700;
       }
 
       &.error,
-      &.error-in-sub,
-      &.success {
+      &.error-in-sub {
         & > .tree-node-content {
           position: relative;
 
@@ -152,17 +138,6 @@
         }
       }
 
-      &.success {
-        & > .tree-node-content {
-          &::after {
-            border: 4px solid $bgSuccess;
-          }
-        }
-
-        &.blur > .tree-node-content::after {
-          border-color: fade-out($color: $bgSuccess, $amount: 0.4);
-        }
-      }
     }
 
     .file-icon,

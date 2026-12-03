@@ -252,6 +252,19 @@ html:not([data-theme='dark']) .sidepanel {
   }
 }
 
+// The legacy dark-theme stylesheet still assigns green success and olive
+// selection fills to the file tree. Keep the same owner-requested neutral
+// treatment in dark mode without editing src/styles/**.
+html[data-theme='dark'] .sidepanel .file-root .file-node.success > .tree-node-content,
+html[data-theme='dark'] .sidepanel .file-root .tree-node.success > .tree-node-content {
+  background: transparent;
+}
+
+html[data-theme='dark'] .sidepanel .file-root .file-node.selected > .tree-node-content,
+html[data-theme='dark'] .sidepanel .file-root .tree-node.selected > .tree-node-content {
+  background-color: transparent;
+}
+
 // --- portal surfaces (antd renders these to document.body, OUTSIDE the
 // .sidepanel element — they must not be nested under it) ---------------------
 // post-it hint → calm white card
