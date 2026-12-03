@@ -40,10 +40,22 @@ const WHITELIST_PATH = path.join(ROOT, 'scripts', 'i18n-whitelist.json')
 // helpers in simple_actions.ts that the Files tab drives).
 // ---------------------------------------------------------------------------
 
-const INVENTORY_DIRS = [path.join(ROOT, 'src', 'containers', 'sidepanel')]
+const INVENTORY_DIRS = [
+  path.join(ROOT, 'src', 'containers', 'sidepanel'),
+  // SPEC-2026-12-03-rpa-settings-dashboard-vi-calm: settings app + dashboard
+  // (tab "Tiện ích") join the audited surface; hardcoded EN found by this
+  // expansion is pre-whitelisted as a translation backlog (T2/T5) and pruned
+  // as each string goes through t().
+  path.join(ROOT, 'src', 'settings'),
+  path.join(ROOT, 'src', 'containers', 'dashboard')
+]
 const INVENTORY_FILES = [
   path.join(ROOT, 'src', 'components', 'da_setup_dialog.js'),
-  path.join(ROOT, 'src', 'actions', 'simple_actions.ts')
+  path.join(ROOT, 'src', 'actions', 'simple_actions.ts'),
+  path.join(ROOT, 'src', 'components', 'header.js'),
+  path.join(ROOT, 'src', 'app.js'),
+  path.join(ROOT, 'src', 'index.js'),
+  path.join(ROOT, 'src', 'sidepanel_app.js')
 ]
 const SKIP_DIR_NAMES = new Set(['node_modules', 'i18n'])
 
@@ -647,4 +659,6 @@ function main () {
   process.exit(0)
 }
 
-main()
+module.exports = { scanSource, rel, loadDict, extractUsedKeys, checkDict, applyWhitelist, loadWhitelist }
+
+if (require.main === module) main()
