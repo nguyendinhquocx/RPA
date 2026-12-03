@@ -1366,6 +1366,11 @@ const listeners = {
 
 const heldDesktopKeys = new Set()
 let running = false
+// Monotonic run counter, bumped at every runScript start. Carried in the
+// done payload so listeners can tell a STALE done (run A's epilogue finishing
+// after run B already ran) from the live run's — additive presentation
+// metadata only, execution semantics untouched.
+let runSeq = 0
 let scriptReturnValue = null
 let activeAppCall = null
 let executionMacroId = null
@@ -8274,6 +8279,7 @@ export async function runScript (code, opts = {}) {
   // identity A reports in its own done event. Unlike opts.macroId
   // (executionMacroId), this never touches persistence or skipSave behavior.
   const runStatusMacroId = opts.statusMacroId || null
+  const thisRunSeq = ++runSeq
   stopRequested = false
   firstCommandDone = false
   paused = false
@@ -8699,7 +8705,7 @@ export async function runScript (code, opts = {}) {
 
   emit('status', 'stopped')
   reportUsage('macro', ok ? 'script.ok' : error === 'Script stopped' ? 'script.stopped' : 'script.failed')
-  emit('done', { ok, error, errorLine, statusMacroId: runStatusMacroId })
+  emit('done', { ok, error, errorLine, statusMacroId: runStatusMacroId, runSeq: thisRunSeq })
   executionMacroId = null
   return { ok, error, errorLine, value: ok ? scriptReturnValue : null }
 }
