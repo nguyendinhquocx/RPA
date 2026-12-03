@@ -1,0 +1,8 @@
+# Completed Specs
+
+> File này được sinh bởi `spec-archive`. Không chỉnh tay; chạy `--spec-index <repo> --yes` để regenerate.
+> Agent maintenance đọc file này trước, rồi mở SPEC.md liên quan; không quét toàn codebase theo phản xạ.
+
+| Spec ID | Title | Status | Archived | Related code | Spec |
+|---|---|---|---|---|---|
+| SPEC-2026-12-03-rpa-fork-viet-hoa-mac-dinh-calm-ui-doi-ten-icon-extension-v3 | RPA fork — Việt hoá mặc định + calm UI + đổi tên/icon extension (v3) | archived | 2026-12-03T18:55:45+07:00 | — | [SPEC.md](./SPEC-2026-12-03-rpa-fork-viet-hoa-mac-dinh-calm-ui-doi-ten-icon-extension-v3/SPEC.md) |
