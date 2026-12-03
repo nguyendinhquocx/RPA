@@ -8,6 +8,7 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import * as actions from '@/actions'
 import { State } from '@/reducers/state'
 import { message } from 'antd'
+import { t } from '@/i18n'
 
 // Provider ids stored in config.aiProvider
 export type AIProvider = 'anthropic' | 'openrouter' | 'local' | 'uivision'
@@ -60,15 +61,15 @@ const UIVISION_BASE_URL = OPENAI_COMPAT.UIVISION_BASE_URL
 // Curated picks (vision-capable models with good UI grounding — same family
 // of recommendations as Midscene/Nanobrowser). Users can type any model id.
 const OPENROUTER_MODEL_OPTIONS = [
-  { value: 'anthropic/claude-sonnet-5', label: 'anthropic/claude-sonnet-5 — recommended: best results' },
-  { value: 'openai/gpt-5.6-luna', label: 'openai/gpt-5.6-luna — low cost, good results' },
-  { value: 'qwen/qwen3.7-plus', label: 'qwen/qwen3.7-plus — low cost, slower on visual tasks' },
-  { value: 'google/gemini-3.7-flash', label: 'google/gemini-3.7-flash — low cost, fast, weaker on desktop visual tasks' }
+  { value: 'anthropic/claude-sonnet-5', label: t('settings.ai.orModel1') },
+  { value: 'openai/gpt-5.6-luna', label: t('settings.ai.orModel2') },
+  { value: 'qwen/qwen3.7-plus', label: t('settings.ai.orModel3') },
+  { value: 'google/gemini-3.7-flash', label: t('settings.ai.orModel4') }
 ]
 
 const ANTHROPIC_MODEL_OPTIONS = [
-  { value: 'claude-opus-4-8', label: 'claude-opus-4-8 — recommended for computer use' },
-  { value: 'claude-sonnet-5', label: 'claude-sonnet-5 — faster and cheaper' }
+  { value: 'claude-opus-4-8', label: t('settings.ai.anModel1') },
+  { value: 'claude-sonnet-5', label: t('settings.ai.anModel2') }
 ]
 interface AiTabProps {
   config: { [key: string]: any }
@@ -212,15 +213,15 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
       // providers reject the key with confusing 401s
       this.props.updateConfig({ [configName]: normalizeApiKey(this.state.apiKeyInput) })
       this.setState({ apiKeyInput: '' })
-      message.success('API key saved')
+      message.success(t('settings.ai.apiKeySaved'))
     }
 
     if (this.props.config[configName]) {
       Modal.confirm({
-        title: 'Confirm',
-        content: 'Do you want to overwrite the existing API key?',
-        okText: 'Yes',
-        cancelText: 'No',
+        title: t('settings.ai.overwriteTitle'),
+        content: t('settings.ai.overwriteBody'),
+        okText: t('common.yes'),
+        cancelText: t('common.no'),
         onOk: doSave
       })
     } else {
@@ -270,11 +271,11 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
         : isLocal ? '' : normalizeApiKey(this.props.config.openRouterAPIKey || '')
 
       if (provider === 'openrouter' && !apiKey) {
-        message.error('Please enter and save your OpenRouter API key first.')
+        message.error(t('settings.ai.errOpenrouterKey'))
         return
       }
       if (isLocal && !model) {
-        message.error('Please enter the local model name (e.g. qwen3-vl).')
+        message.error(t('settings.ai.errLocalModel'))
         return
       }
 
@@ -342,28 +343,27 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
     return (
       <div className="ai-tab">
         <div className="row" style={{ marginBottom: '20px' }}>
-          The AI commands feature is currently experimental/beta. The built-in Ui.Vision AI works without an API key; for the
-          other providers, enter their API key{' '}
+          {t('settings.ai.betaNote')}
           <a href="https://go.ui.vision/?help=aiprovider" target="_blank">
-            (more information)
+            ({t('settings.common.moreInfo')})
           </a>
           :
         </div>
 
         <div className="ai-settings-item">
-          <span className="label-text">AI Provider:</span>
+          <span className="label-text">{t('settings.ai.providerLabel')}</span>
           <Select
             style={{ minWidth: 320 }}
             value={this.getProviderSelection()}
             onChange={this.onSelectProvider}
             options={[
-              { value: 'uivision', label: 'Ui.Vision AI (Free Beta) — no API key needed' },
+              { value: 'uivision', label: t('settings.ai.providerFree') },
               // a ratio, not a number: the daily limits are server settings
               // and change without an extension release
-              { value: 'uivision-pro', label: 'Ui.Vision AI PRO (Beta) - 10x the free limit' },
-              { value: 'anthropic', label: 'Anthropic Claude — best overall results' },
-              { value: 'openrouter', label: 'OpenRouter — many models, one key' },
-              { value: 'local', label: 'Local — OpenAI-compatible (e.g. Ollama), no key' }
+              { value: 'uivision-pro', label: t('settings.ai.providerPro') },
+              { value: 'anthropic', label: t('settings.ai.providerAnthropic') },
+              { value: 'openrouter', label: t('settings.ai.providerOpenrouter') },
+              { value: 'local', label: t('settings.ai.providerLocal') }
             ]}
           />
         </div>
@@ -371,17 +371,17 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
         {apiKeyConfigName && (
           <div className="ai-settings-item">
             <span className="label-text">
-              {isPro ? 'PRO Key' : 'API Key'}
-              {hasSavedKey ? ' (saved)' : ''}:
+              {isPro ? t('settings.ai.proKeyLabel') : t('settings.ai.apiKeyLabel')}
+              {hasSavedKey ? t('settings.ai.savedSuffix') : t('settings.ai.colonSuffix')}
             </span>
             <Input
               type="password"
               placeholder={
                 hasSavedKey
-                  ? '••••••••  (enter a new key to replace it)'
+                  ? t('settings.ai.phReplace')
                   : isPro
-                    ? 'Paste your PRO key'
-                    : 'Enter API key'
+                    ? t('settings.ai.phProKey')
+                    : t('settings.ai.phApiKey')
               }
               value={this.state.apiKeyInput}
               onChange={(e) => {
@@ -389,11 +389,11 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
               }}
             />
             <Button type="primary" disabled={!this.state.apiKeyInput} onClick={this.saveApiKey}>
-              Save
+              {t('common.save')}
             </Button>
             {isPro && (
               <a href="https://go.ui.vision/?help=apiprogetkey" target="_blank" style={{ marginLeft: '10px', whiteSpace: 'nowrap' }}>
-                Get a PRO key
+                {t('settings.ai.getProKey')}
               </a>
             )}
           </div>
@@ -401,26 +401,26 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
 
         {provider === 'anthropic' && (
           <div className="ai-settings-item">
-            <span className="label-text">Model:</span>
+            <span className="label-text">{t('settings.ai.modelLabel')}</span>
             <AutoComplete
               style={{ minWidth: 420 }}
               value={this.props.config.anthropicModel || ANTHROPIC.COMPUTER_USE_MODEL}
               options={ANTHROPIC_MODEL_OPTIONS}
               onChange={(val: string) => onConfigChange('anthropicModel', val)}
-              placeholder="Pick a model or type any Anthropic model id"
+              placeholder={t('settings.ai.phAnthropicModel')}
             />
           </div>
         )}
 
         {provider === 'openrouter' && (
           <div className="ai-settings-item">
-            <span className="label-text">Model:</span>
+            <span className="label-text">{t('settings.ai.modelLabel')}</span>
             <AutoComplete
               style={{ minWidth: 420 }}
               value={this.props.config.openRouterModel || DEFAULT_OPENROUTER_MODEL}
               options={OPENROUTER_MODEL_OPTIONS}
               onChange={(val: string) => onConfigChange('openRouterModel', val)}
-              placeholder="Pick a model or type any OpenRouter model id"
+              placeholder={t('settings.ai.phOpenrouterModel')}
             />
           </div>
         )}
@@ -428,7 +428,7 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
         {provider === 'local' && (
           <>
             <div className="ai-settings-item">
-              <span className="label-text">Base URL:</span>
+              <span className="label-text">{t('settings.ai.baseUrlLabel')}</span>
               <Input
                 type="text"
                 placeholder={DEFAULT_LOCAL_BASE_URL}
@@ -437,56 +437,50 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
               />
             </div>
             <div className="ai-settings-item">
-              <span className="label-text">Model name:</span>
+              <span className="label-text">{t('settings.ai.modelNameLabel')}</span>
               <Input
                 type="text"
-                placeholder="e.g. qwen3-vl"
+                placeholder={t('settings.ai.phLocalModel')}
                 value={this.props.config.localAIModel || ''}
                 onChange={(e) => onConfigChange('localAIModel', e.target.value)}
               />
             </div>
             <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
-              The chat's instructions alone are about 40k tokens, so load the model with a context window of at least 64k
-              (LM Studio: "Context Length" when loading, base URL http://localhost:1234/v1; Ollama: num_ctx).
-              A smaller context fails with "exceeds the available context size" in LM Studio and is cut silently in Ollama.
+              {t('settings.ai.localCtxNote')}
             </div>
             <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
-              For Ollama, allow extension access first: set OLLAMA_ORIGINS=chrome-extension://* before starting Ollama.
+              {t('settings.ai.localOriginsNote')}
             </div>
           </>
         )}
 
         {provider === 'uivision' && !isPro && (
           <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
-            Free beta: a shared daily spending allowance for both engines, per installation. This tier includes basic usage statistics. Switch to another AI option to turn them off in Settings &gt; Advanced &gt; Privacy.
-            For unlimited and reliable use, select another provider and add your own API key.
+            {t('settings.ai.freeBetaNote')}
           </div>
         )}
 
         {provider === 'uivision' && isPro && (
           <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
             {hasSavedKey ? (
-              <>
-                PRO beta: 10x the free daily limit. Use "Test Prompt" below to check the key.
-              </>
+              t('settings.ai.proWithKey')
             ) : (
               // the silent-downgrade warning: PRO is selected, so the free
               // tier's own limit notice above is hidden — without this the tab
               // would say nothing about which quota the requests are spending
-              <>No PRO key saved yet, so requests still run on the free daily limit. Paste your key above and click Save.</>
+              t('settings.ai.proNoKey')
             )}
           </div>
         )}
 
         {provider !== 'anthropic' && provider !== 'uivision' && (
           <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
-            The AI chat and aiComputerUse use this provider. The models in the list above are tested with Ui.Vision; other
-            (vision-capable) models may work but can misplace clicks.
+            {t('settings.ai.otherProviderNote')}
           </div>
         )}
 
         <div className="ai-settings-item">
-          <span className="label-text">Test Prompt:</span>
+          <span className="label-text">{t('settings.ai.testPromptLabel')}</span>
           <Input
             type="text"
             value={this.state.prompt}
@@ -495,14 +489,14 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
             }}
           />
           <Button type="primary" loading={this.state.testing} onClick={this.onClickTestPrompt}>
-            Test
+            {t('settings.common.test')}
           </Button>
         </div>
         {/* answer area only exists once a test ran — keeps the tab compact */}
         {this.state.testing || this.state.promptResponse ? (
           <>
             <div className="row" style={{ marginBottom: '10px' }}>
-              AI Answer:
+              {t('settings.ai.aiAnswer')}
             </div>
             <div className="ai-response">
               <pre>{this.state.promptResponse}</pre>
@@ -511,14 +505,14 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
         ) : null}
         <div className="ai-settings-item" style={{ marginTop: '20px' }}>
           <span className="label-text">
-            <strong>MCP bridge (Claude Code):</strong>
+            <strong>{t('settings.ai.mcpBridgeLabel')}</strong>
           </span>
           <Switch
             checked={!!this.props.config.mcpBridgeEnabled}
             onChange={(checked: boolean) => onConfigChange('mcpBridgeEnabled', checked)}
           />
           <a href="https://go.ui.vision/?help=mcp" target="_blank" style={{ marginLeft: '10px' }}>
-            (more info)
+            {t('settings.ai.mcpMoreInfo')}
           </a>
         </div>
         {this.props.config.mcpBridgeEnabled ? (
@@ -528,61 +522,58 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
               // browsers on one bridge these labels (chrome#1, firefox#2)
               // are how the user tells them apart; the ACTIVE one is where
               // the AI's tool calls go (select_browser switches it)
-              <div className="row" style={{ marginBottom: '10px', fontSize: '12px', color: '#389e0d' }}>
-                <strong>Connected now:</strong>{' '}
-                {this.state.bridgeConnections.map(l => l === this.state.bridgeActive ? `${l} (active)` : l).join(', ')}
-                {' '}&mdash; the AI drives the <em>active</em> one; its <code>select_browser</code> tool switches.
+              <div className="row settings-ok" style={{ marginBottom: '10px', fontSize: '12px' }}>
+                <strong>{t('settings.ai.mcpConnectedNow')}</strong>{' '}
+                {this.state.bridgeConnections.map(l => l === this.state.bridgeActive ? t('settings.ai.mcpBrowserActive', { name: l }) : l).join(', ')}
+                {t('settings.ai.mcpActiveNoteA')}<em>{t('settings.ai.mcpActiveNoteCode')}</em>{t('settings.ai.mcpActiveNoteB')}
               </div>
             ) : null}
             <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
-              Lets Claude Code (or any MCP client) build and run macros in this browser. The side panel connects to a
-              small local bridge process on 127.0.0.1 and must stay open while the AI works.
+              {t('settings.ai.mcpDesc')}
             </div>
             <div className="ai-settings-item">
-              <span className="label-text">Run this once:</span>
+              <span className="label-text">{t('settings.ai.mcpRunOnce')}</span>
               <Input readOnly value={MCP_BRIDGE_SETUP_CMD} style={{ fontFamily: 'monospace', fontSize: '12px' }} />
               <Button
                 onClick={() => {
                   navigator.clipboard
                     .writeText(MCP_BRIDGE_SETUP_CMD)
-                    .then(() => message.success('Command copied — run it in a terminal, then quit and reopen Claude Code'))
-                    .catch(() => message.error('Could not copy — select the text and copy manually'))
+                    .then(() => message.success(t('settings.ai.mcpCopied')))
+                    .catch(() => message.error(t('settings.ai.mcpCopyFail')))
                 }}
               >
-                Copy
+                {t('settings.ai.copyBtn')}
               </Button>
             </div>
             <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
-              Paste it into a terminal. It registers Ui.Vision with every MCP client on this machine (Claude Code,
-              Claude Desktop, Cursor, Windsurf, VS Code).{' '}
-              <strong>Then quit and reopen Claude Code</strong> — or whichever of those apps you use. MCP servers are
-              loaded only at startup, so an app that was already running will not see Ui.Vision, and opening a new chat
-              or tab is not enough.
+              {t('settings.ai.mcpPasteNoteA')}
+              <strong>{t('settings.ai.mcpPasteNoteStrong')}</strong>
+              {t('settings.ai.mcpPasteNoteB')}
               <Button
                 type="link"
                 style={{ padding: '0 4px', fontSize: '12px', height: 'auto' }}
                 onClick={() => {
                   navigator.clipboard
                     .writeText(MCP_BRIDGE_SETUP_JSON)
-                    .then(() => message.success('JSON copied — add it to your MCP client’s config file'))
-                    .catch(() => message.error('Could not copy — see ui.vision/mcp'))
+                    .then(() => message.success(t('settings.ai.mcpJsonCopied')))
+                    .catch(() => message.error(t('settings.ai.mcpJsonCopyFail')))
                 }}
               >
-                Copy the JSON config instead
+                {t('settings.ai.mcpCopyJson')}
               </Button>
-              for any other MCP client.
+              {t('settings.ai.mcpJsonTail')}
             </div>
             <div className="ai-settings-item">
-              <span className="label-text">Connection:</span>
+              <span className="label-text">{t('settings.ai.mcpConnLabel')}</span>
               <Button loading={this.state.testingBridge} onClick={this.testBridge}>
-                Test
+                {t('settings.common.test')}
               </Button>
-              <span style={{ marginLeft: 8, fontSize: '12px', color: '#389e0d' }}>
-                Chrome, Edge and Firefox pair automatically — the bridge recognises the Ui.Vision extension by its origin.
+              <span className="settings-ok" style={{ marginLeft: 8, fontSize: '12px' }}>
+                {t('settings.ai.mcpPairNote')}
               </span>
             </div>
             <div className="ai-settings-item">
-              <span className="label-text">Bridge port:</span>
+              <span className="label-text">{t('settings.ai.mcpPortLabel')}</span>
               <Input
                 type="number"
                 style={{ width: '120px' }}
@@ -596,17 +587,17 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
 
         <div className="ai-system-prompt">
           <div className="row" style={{ marginBottom: '5px' }}>
-            <strong>AI Chat system prompt</strong>
-            {isPromptOverridden ? <span style={{ marginLeft: '8px', color: '#ad6800' }}>(edited)</span> : null}
+            <strong>{t('settings.ai.sysPromptTitle')}</strong>
+            {isPromptOverridden ? <span className="settings-muted" style={{ marginLeft: '8px' }}>{t('settings.ai.editedTag')}</span> : null}
             <Button
               size="small"
               style={{ marginLeft: '10px' }}
               onClick={() => this.setState({ showSystemPrompt: !this.state.showSystemPrompt })}
             >
-              {this.state.showSystemPrompt ? 'Hide' : 'Show'}
+              {this.state.showSystemPrompt ? t('settings.ai.hideBtn') : t('settings.ai.showBtn')}
             </Button>
             <a href="https://go.ui.vision/?help=aiprompt" target="_blank" style={{ marginLeft: '10px' }}>
-              (more info)
+              {t('settings.ai.mcpMoreInfo')}
             </a>
             {this.state.showSystemPrompt ? (
               <Button
@@ -617,28 +608,24 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
                   // empty override = use the built-in default (and pick up
                   // future improvements of it automatically)
                   onConfigChange('aiMacroAgentSystemPrompt', '')
-                  message.success('Restored the default system prompt')
+                  message.success(t('settings.ai.restoredDefault'))
                 }}
               >
-                Restore default
+                {t('settings.ai.restoreDefault')}
               </Button>
             ) : null}
           </div>
           {this.state.showSystemPrompt ? (
             <>
               <div className="row" style={{ marginBottom: '5px', fontSize: '12px' }}>
-                The instructions the sidebar AI Chat (macro assistant) works with. Edit at your own risk — the tool
-                descriptions and working rules are tuned; as long as it is unedited, updates to Ui.Vision may improve it.
-                On the built-in Ui.Vision AI, an unedited prompt is served server-side (always up to date); other
-                providers use the prompt below.
+                {t('settings.ai.sysPromptDesc')}
               </div>
               <div className="row" style={{ marginBottom: '5px', fontSize: '12px' }}>
                 <Checkbox
                   checked={!!this.props.config.aiDevLocalPrompt}
                   onChange={(e) => onConfigChange('aiDevLocalPrompt', e.target.checked)}
                 >
-                  DEV: send this build's prompt on the Ui.Vision AI too (skip the server-served prompt — for testing
-                  local prompt changes without a server deploy)
+                  {t('settings.ai.devLocalPrompt')}
                 </Checkbox>
               </div>
               <Input.TextArea

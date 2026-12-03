@@ -7,14 +7,10 @@ import { Button, Checkbox, Form, Input, message, Modal } from 'antd'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { generateEmptyHtml } from '@/common/convert_utils'
 import FileSaver from '@/common/lib/file_saver'
 import { State } from '@/reducers/state'
-
-const displayConfig = {
-  labelCol: { span: 6 },
-  wrapperCol: { span: 16 }
-}
 
 interface ApiTabProps {
   config: { [key: string]: any }
@@ -46,10 +42,10 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
   renderWhiteListModal () {
     return (
       <Modal
-        title="Embedded Macros Website Whitelist"
+        title={t('settings.api.wlTitle')}
         className="whitelist-modal"
         width={450}
-        okText="Save"
+        okText={t('common.save')}
         open={this.state.showWhiteList}
         onCancel={() => this.setState({ showWhiteList: false })}
         onOk={() => {
@@ -61,17 +57,16 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
 
           this.props.updateConfig({ websiteWhiteList: lines })
           this.setState({ showWhiteList: false })
-          message.success('Saved')
+          message.success(t('settings.api.saved'))
 
           return Promise.resolve(true)
         }}
       >
         <p style={{ marginBottom: '10px' }}>
-          Allow embedded macros to run <em>without warning dialog</em>, if
-          started from the following sites:
+          {t('settings.api.wlIntro')}<em>{t('settings.api.wlIntroEm')}</em>{t('settings.api.wlIntro2')}
         </p>
         <Input.TextArea
-          placeholder="One url per line, e. g. https://ui.vision/rpa"
+          placeholder={t('settings.api.wlPlaceholder')}
           autoSize={{ minRows: 6, maxRows: 12 }}
           value={this.state.websiteWhiteListText}
           style={{ resize: 'vertical' }}
@@ -83,9 +78,9 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
             href="https://go.ui.vision/?help=website_whitelist"
             target="_blank"
           >
-            More info
+            {t('settings.common.moreInfo')}
           </a>
-          Only run embedded macros from websites you trust
+          {t('settings.api.wlTrust')}
         </p>
       </Modal>
     )
@@ -98,13 +93,11 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
     return (
       <div className="api-pane">
         <p>
-          The RPA command line API allows you to run macros and test suites
-          from the command line and to control Ui.Vision from any
-          scripting or programming language (
+          {t('settings.api.intro')}
           <a href="https://go.ui.vision/?help=cmdline" target="_blank">
-            more info
+            {t('settings.common.moreInfo')}
           </a>
-          ).
+          {t('settings.api.introEnd')}
         </p>
 
         <p>
@@ -119,18 +112,17 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
               FileSaver.saveAs(blob, `ui.vision.html`, true)
             }}
           >
-            Generate Autostart HTML Page
+            {t('settings.api.autostartBtn')}
           </Button>
         </p>
 
-        <Form>
+        <Form layout="vertical">
           <Form.Item
             label={
               <a target="_blank" href="https://go.ui.vision/?help=cmdline">
-                Allow Command Line
+                {t('settings.api.allowCmdLine')}
               </a>
             }
-            {...displayConfig}
           >
             <Checkbox
               onChange={(e: any) =>
@@ -138,7 +130,7 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
               }
               checked={config.allowRunFromBookmark}
             >
-              Run macro and test suite shortcuts from Javascript Bookmarklets
+              {t('settings.api.bookmarklets')}
             </Checkbox>
             <Checkbox
               onChange={(e: any) =>
@@ -146,7 +138,7 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
               }
               checked={config.allowRunFromFileSchema}
             >
-              Run embedded macros from local files
+              {t('settings.api.runLocalFiles')}
             </Checkbox>
             <Checkbox
               onChange={(e: any) =>
@@ -154,7 +146,7 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
               }
               checked={config.allowRunFromHttpSchema}
             >
-              Run embedded macros from public websites
+              {t('settings.api.runPublicSites')}
               <a
                 href="#"
                 style={{
@@ -168,16 +160,14 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
                   this.openWhiteList()
                 }}
               >
-                Edit Whitelist
+                {t('settings.api.editWhitelist')}
               </a>
             </Checkbox>
           </Form.Item>
         </Form>
 
         <p style={{ marginTop: '20px' }}>
-          💡 Use Claude Code? The MCP API lets it (and any other MCP
-          client) build and run macros in this browser. Enable the
-          MCP bridge in the{' '}
+          {t('settings.api.mcpNote')}
           <a
             href="#ai"
             onClick={(e) => {
@@ -185,9 +175,9 @@ class ApiTab extends React.Component<ApiTabProps, ApiTabState> {
               window.location.hash = 'ai'
             }}
           >
-            AI settings
+            {t('settings.api.mcpNoteLink')}
           </a>
-          .
+          {t('settings.api.mcpNoteEnd')}
         </p>
 
         {this.renderWhiteListModal()}

@@ -6,6 +6,7 @@ import { Radio, Select } from 'antd'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { isWindows, isMac, range } from '@/common/ts_utils'
 import { probeXModules2, xmodules2Active } from '@/services/xmodules2/routing'
 import { getXModule2API } from '@/services/xmodules2/native'
@@ -60,28 +61,25 @@ class VisionTab extends React.Component<VisionTabProps, VisionTabState> {
 
     return (
       <div className="vision-pane">
-        <p>
-          Ui.Vision's eyes can look inside the web browser or search the
-          complete desktop.
-        </p>
+        <p>{t('settings.vision.intro')}</p>
         <div className="row">
           <Radio.Group value={config.cvScope}>
             <Radio value="browser" onClick={() => onConfigChange('cvScope', 'browser')}>
-              Browser Automation (Look inside browser)
+              {t('settings.vision.browserOpt')}
             </Radio>
             <Radio
               value="desktop"
               onClick={() => onConfigChange('cvScope', 'desktop')}
               disabled={!hostInstalled}
             >
-              <span>Desktop Automation (Search complete desktop)</span>
+              <span>{t('settings.vision.desktopOpt')}</span>
               {hostInstalled ? null : (
                 <a
                   target="_blank"
                   href={goUivUrl(`https://go.ui.vision/?help=desktop_${/windows/i.test(navigator.userAgent) ? 'win' : /mac/i.test(navigator.userAgent) ? 'mac' : 'linux'}`)}
                   style={{ marginLeft: '15px' }}
                 >
-                  Install the Desktop Automation module first.
+                  {t('settings.vision.installFirst')}
                 </a>
               )}
 
@@ -104,22 +102,20 @@ class VisionTab extends React.Component<VisionTabProps, VisionTabState> {
                   >
                     <Radio value="native">
                       {isWindows()
-                        ? 'Screen area selector (drag a rectangle directly on the screen)'
-                        : 'macOS native screenshot selector (⌘⇧4 style)'}
+                        ? t('settings.vision.nativeWin')
+                        : t('settings.vision.nativeMac')}
                     </Radio>
-                    <Radio value="builtin">Built-in screenshot selector</Radio>
+                    <Radio value="builtin">{t('settings.vision.builtinSelector')}</Radio>
                   </Radio.Group>
                   {/* say when "native" cannot take effect — the capture flow
                       falls back to the built-in selector when the host lacks
                       the clipboard methods, and a choice that silently does
                       nothing reads as a bug */}
                   {isWindows() && this.state.nativeSelectorError && config.useDesktopScreenCapture ? (
-                    <div style={{ color: '#d4380d', marginTop: '4px' }}>
-                      This option needs the Desktop Automation XModule v2.1.27 or newer
-                      ({this.state.nativeSelectorError}) — the built-in selector will be
-                      used until it is available.{' '}
+                    <div className="settings-err" style={{ marginTop: '4px' }}>
+                      {t('settings.vision.selectorWarn', { error: this.state.nativeSelectorError })}
                       <a target="_blank" href={goUivUrl('https://go.ui.vision/?help=xmodules')}>
-                        Install / update XModules
+                        {t('settings.vision.selectorWarnLink')}
                       </a>
                     </div>
                   ) : null}
@@ -134,19 +130,22 @@ class VisionTab extends React.Component<VisionTabProps, VisionTabState> {
         </div>
 
         <p>
-          In JS macros the vision scope is set per call: pass{' '}
-          <code>{"{scope: 'desktop'}"}</code> to a finder like{' '}
-          <code>uiv.findImage</code> or <code>uiv.ocr.findText</code> to search
-          the whole screen instead of the browser tab. To restrict the search
-          to one region, pass <code>{'{area: ...}'}</code> with a match or a
-          rectangle.
+          {t('settings.vision.scopeA')}
+          <code>{t('settings.vision.scopeCode1')}</code>
+          {t('settings.vision.scopeB')}
+          <code>{t('settings.vision.scopeCode2')}</code>
+          {t('settings.vision.scopeC')}
+          <code>{t('settings.vision.scopeCode3')}</code>
+          {t('settings.vision.scopeD')}
+          <code>{t('settings.vision.scopeCode4')}</code>
+          {t('settings.vision.scopeE')}
         </p>
 
         <div className="row" style={{ marginTop: '30px' }}>
-          <p>Default Vision Search Confidence</p>
+          <p>{t('settings.vision.confidence')}</p>
           <Select
             style={{ width: '200px' }}
-            placeholder="interval"
+            placeholder={t('settings.vision.intervalPh')}
             value={'' + config.defaultVisionSearchConfidence}
             onChange={(val) =>
               onConfigChange('defaultVisionSearchConfidence', parseFloat(val))

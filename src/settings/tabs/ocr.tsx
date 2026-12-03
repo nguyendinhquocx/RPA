@@ -11,6 +11,7 @@ import { Button, Input, message, Radio, Select } from 'antd'
 import CONFIG from '@/config'
 import * as actions from '@/actions'
 import { Actions, Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
 import { cn } from '@/common/utils'
 import { ocrViewport, isXModuleOcrAvailable } from '@/modules/ocr'
@@ -96,7 +97,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             onConfigChange('ocrLanguage', 'eng')
             onConfigChange('ocrLanguageOption', this.state.ocrLanguageOptions)
             onConfigChange('ocrEngine', lastSelectedEngine)
-            message.info('status updated: Not Installed')
+            message.info(t('settings.common.statusUpdated', { status: t('settings.ocr.statusNotInstalled') }))
           }
         )
     } else {
@@ -110,7 +111,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
     const onConfigChange = this.onConfigChange
     const key = this.state.userEnteredOCRAPIKey?.trim()
     if (!key) {
-      message.error('Please enter a valid API key')
+      message.error(t('settings.ocr.errKeyRequired'))
       return
     }
     const isFreeApiKey = isOcrSpaceFreeKey(key)
@@ -124,7 +125,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
         this.setState({ connectedAPIEndpointType: isFreeApiKey ? 'free' : 'pro' })
         onConfigChange('ocrSpaceApiKey', key)
       } else {
-        message.error('Invalid API key')
+        message.error(t('settings.ocr.errKeyInvalid'))
         this.setState({ connectedAPIEndpointType: null })
         onConfigChange('ocrSpaceApiKey', '')
       }
@@ -146,24 +147,24 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
       <div className={paneClass}>
         <div>
           <p>
-            <span className="label-text">Select Default OCR Engine</span>
+            <span className="label-text">{t('settings.ocr.engineTitle')}</span>
           </p>
         </div>
         <div className="row">
-          <span className="label-text">Local OCR — needs the{' '}
+          <span className="label-text">{t('settings.ocr.localLabel')}
             <a
               href="#desktop-automation"
               onClick={e => { e.preventDefault(); window.location.hash = 'desktop-automation' }}
             >
-              Desktop Automation XModule
+              {t('settings.ocr.xmoduleLink')}
             </a>
             {this.state.xmoduleInstalled === null
               ? ''
               : this.state.xmoduleInstalled
-                ? ' (status: installed)'
-                : ' (status: not installed)'}
+                ? t('settings.ocr.statusInstalled')
+                : t('settings.ocr.statusMissing')}
             {'  ['}
-            <a href="https://go.ui.vision/?help=ocr-local" target="_blank">more info</a>
+            <a href="https://go.ui.vision/?help=ocr-local" target="_blank">{t('settings.common.moreInfo')}</a>
             {']'}
           </span>
           <br />
@@ -175,7 +176,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             {/* id 98, {engine: 'builtin'} in JS scripts: the ocrs engine in
                 the native app — the SAME recognition on every OS. */}
             <Radio value="98" onClick={() => this.onChangeDefaultOCREngine('98')}>
-              Built-in Cross-Platform OCR (ID &ldquo;builtin&rdquo;)
+              {t('settings.ocr.engineBuiltin')}
             </Radio>
             {/* id 99: the OS reader (Windows.Media.Ocr / Apple Vision).
                 On Linux there is no separate OS reader — both ids run the
@@ -183,15 +184,15 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             {OSType !== 'linux' ? (
               <Radio value="99" onClick={() => this.onChangeDefaultOCREngine('99')}>
                 {OSType === 'mac'
-                  ? <>Built-in local macOS OCR (ID &ldquo;builtin_mac&rdquo;)</>
-                  : <>Built-in local Windows OCR (ID &ldquo;builtin_win&rdquo;)</>}
+                  ? t('settings.ocr.engineMac')
+                  : t('settings.ocr.engineWin')}
               </Radio>
             ) : null}
           </Radio.Group>
         </div>
         <div className="row">
-          <span className="label-text">Cloud OCR — to use Ocr.Space you need a{' '}
-            <a href="https://go.ui.vision/?help=free-ocr-api" target="_blank">Free OCR API account</a>
+          <span className="label-text">{t('settings.ocr.cloudLabel')}
+            <a href="https://go.ui.vision/?help=free-ocr-api" target="_blank">{t('settings.ocr.freeAccountLink')}</a>
           </span>
           <br />
           <Radio.Group
@@ -200,27 +201,27 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             value={'' + config.ocrEngine}
           >
             <Radio value="2" onClick={() => this.onChangeDefaultOCREngine('2')}>
-              OCR.Space, Engine2 (ID &ldquo;ocrspace_engine2&rdquo;)
+              {t('settings.ocr.engineSpace2')}
             </Radio>
             <Radio value="3" onClick={() => this.onChangeDefaultOCREngine('3')}>
-              OCR.Space, Engine3 (ID &ldquo;ocrspace_engine3&rdquo;)
+              {t('settings.ocr.engineSpace3')}
             </Radio>
             {/* id 90, {engine: 'aiprovider'}: the configured AI provider as
                 OCR engine — like using ai.ask for OCR, but integrated with
                 findText & Co the way OCR.Space is (proxy task: 'aiocr'). */}
             <Radio value="90" onClick={() => this.onChangeDefaultOCREngine('90')}>
-              Use{' '}
+              {t('settings.ocr.engineAiA')}
               <a
                 href="#ai"
                 onClick={e => { e.preventDefault(); e.stopPropagation(); window.location.hash = 'ai' }}
               >
-                AI Provider
+                {t('settings.ocr.engineAiLink')}
               </a>
-              {' '}(ID &ldquo;aiprovider&rdquo;)
+              {t('settings.ocr.engineAiB')}
             </Radio>
           </Radio.Group>
           <div>
-            <span className="label-text">OCR.Space OCR API Key:</span>
+            <span className="label-text">{t('settings.ocr.keyLabel')}</span>
             <Input
               type="text"
               style={{ width: '120px' }}
@@ -234,11 +235,11 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
               disabled={![2, 3].includes(config.ocrEngine)}
               onClick={this.onTestOcrApiKey}
             >
-              Test
+              {t('settings.common.test')}
             </Button>
             {this.state.connectedAPIEndpointType ? (
               <span className="api-key-notification">
-                API key stored. Connected to {this.state.connectedAPIEndpointType.toUpperCase()} endpoint.
+                {t('settings.ocr.keyStored', { endpoint: this.state.connectedAPIEndpointType.toUpperCase() })}
               </span>
             ) : null}
           </div>
@@ -246,10 +247,10 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
 
         <div className="row">
           <div>
-            <span className="label-text">Default OCR language</span>
+            <span className="label-text">{t('settings.ocr.langLabel')}</span>
             <Select
               style={{ width: '150px' }}
-              placeholder="OCR Language"
+              placeholder={t('settings.ocr.langPlaceholder')}
               value={config.ocrLanguage}
               disabled={
                 // engine 2 and the AI provider auto-detect the language;
@@ -268,10 +269,11 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
           </div>
 
           <div>
-            You can overwrite the default OCR settings in the macro with{' '}
-            <a href="https://go.ui.vision/?help=ocrlanguage" target="_blank">!OCRLanguage</a>{' '}
-            and{' '}
-            <a href="https://go.ui.vision/?help=ocrengine" target="_blank">!OCREngine</a>.
+            {t('settings.ocr.overrideA')}
+            <a href="https://go.ui.vision/?help=ocrlanguage" target="_blank">{t('settings.ocr.varOcrLanguage')}</a>{' '}
+            {t('settings.ocr.overrideB')}
+            {' '}
+            <a href="https://go.ui.vision/?help=ocrengine" target="_blank">{t('settings.ocr.varOcrEngine')}</a>.
           </div>
         </div>
         <div className="row">
@@ -300,7 +302,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
                     // settings tab (or any extension/chrome:// page) when
                     // clicking the test leaves it no page to draw on
                     message.error(/#1[567]0/.test(e.message)
-                      ? 'The overlay test needs a normal website tab: open one (and play any macro once so Ui.Vision targets it), then click the test again. ' + e.message
+                      ? t('settings.ocr.errOverlayTab', { error: e.message })
                       : e.message)
                   })
                   .then(() => {
@@ -309,23 +311,23 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
                   })
               }}
             >
-              Show OCR Overlay
+              {t('settings.ocr.overlayBtn')}
             </Button>
             <span style={{ marginLeft: '10px' }}>
-              currently in <b>{isCVTypeForDesktop(config.cvScope) ? 'Desktop' : 'Browser'} Vision</b> mode —{' '}
+              {t('settings.ocr.currentlyIn')}<b>{isCVTypeForDesktop(config.cvScope) ? t('settings.ocr.modeDesktop') : t('settings.ocr.modeBrowser')}</b> —{' '}
               <a
                 href="#vision"
                 onClick={e => { e.preventDefault(); window.location.hash = 'vision' }}
               >
-                change in Vision settings
+                {t('settings.ocr.changeInVision')}
               </a>
             </span>
           </p>
 
           <p>
             {isCVTypeForDesktop(config.cvScope)
-              ? 'The test runs OCR on a desktop screenshot and displays the result as overlay.'
-              : 'The test runs OCR on the currently active browser tab and displays the result as overlay.'}
+              ? t('settings.ocr.descDesktop')
+              : t('settings.ocr.descBrowser')}
           </p>
         </div>
 

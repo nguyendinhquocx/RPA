@@ -3,6 +3,7 @@
 // openSettings('ai') from any extension page lands on the right section.
 import React from 'react'
 import Ext from '@/common/web_extension'
+import { t } from '@/i18n'
 
 import PrivacyTab from './tabs/privacy'
 import GeneralTab from './tabs/general'
@@ -36,11 +37,11 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: null,
     sections: [
-      { key: 'general', label: 'General', hint: 'Side panel, storage mode, color theme', component: GeneralTab },
-      { key: 'ai', label: 'AI ✨', hint: 'AI provider, API keys, MCP bridge', component: AITab },
-      { key: 'ocr', label: 'OCR', hint: 'Text recognition engines and languages', component: OcrTab },
-      { key: 'vision', label: 'Vision', hint: 'Browser vs. desktop automation scope', component: VisionTab },
-      { key: 'backup', label: 'Backup', hint: 'Automatic backup reminder, restore from ZIP', component: BackupTab }
+      { key: 'general', label: t('settings.nav.general'), hint: t('settings.nav.generalHint'), component: GeneralTab },
+      { key: 'ai', label: t('settings.nav.ai'), hint: t('settings.nav.aiHint'), component: AITab },
+      { key: 'ocr', label: t('settings.nav.ocr'), hint: t('settings.nav.ocrHint'), component: OcrTab },
+      { key: 'vision', label: t('settings.nav.vision'), hint: t('settings.nav.visionHint'), component: VisionTab },
+      { key: 'backup', label: t('settings.nav.backup'), hint: t('settings.nav.backupHint'), component: BackupTab }
     ]
   },
   {
@@ -48,17 +49,17 @@ const NAV_GROUPS: NavGroup[] = [
     // (setup, permissions, self-tests) and the helper app (Ui.Vision for
     // Desktop) that runs macros without a browser. Same keys as before, so
     // openSettings('desktop-automation') / ('desktop-app') and old links work.
-    title: 'Desktop Automation',
+    title: t('settings.nav.groupDesktop'),
     icon: 'logo.png',
     sections: [
-      { key: 'desktop-automation', label: 'Setup (XModules2)', hint: 'The native Desktop Automation module: install, home folder, permissions, self-tests', component: XModules2Tab },
+      { key: 'desktop-automation', label: t('settings.nav.setup'), hint: t('settings.nav.setupHint'), component: XModules2Tab },
       {
         key: 'desktop-app',
-        label: 'Settings (App)',
+        label: t('settings.nav.desktopApp'),
         hint: (
           <>
-            <a href="https://go.ui.vision/?help=extension-settings-desktop-app" target="_blank" rel="noopener noreferrer">Ui.Vision for Desktop</a>
-            {' — the helper app for desktop automation: connection, shared settings files, test run'}
+            <a href="https://go.ui.vision/?help=extension-settings-desktop-app" target="_blank" rel="noopener noreferrer">{t('settings.nav.desktopAppLink')}</a>
+            {t('settings.nav.desktopAppHint')}
           </>
         ),
         component: DesktopAppTab
@@ -66,13 +67,13 @@ const NAV_GROUPS: NavGroup[] = [
     ]
   },
   {
-    title: 'Advanced',
+    title: t('settings.nav.groupAdvanced'),
     sections: [
-      { key: 'replay', label: 'Replay', hint: 'Timeouts, command interval, replay helpers', component: ReplayTab },
-      { key: 'proxy', label: 'Proxy', hint: 'Default proxy for the setProxy command', component: ProxyTab },
-      { key: 'security', label: 'Security', hint: 'Master password, text encryption', component: SecurityTab },
-      { key: 'api', label: 'API', hint: 'Command line and embedded macro access', component: ApiTab },
-      { key: 'privacy', label: 'Privacy', hint: 'Basic usage statistics and your choices', component: PrivacyTab }
+      { key: 'replay', label: t('settings.nav.replay'), hint: t('settings.nav.replayHint'), component: ReplayTab },
+      { key: 'proxy', label: t('settings.nav.proxy'), hint: t('settings.nav.proxyHint'), component: ProxyTab },
+      { key: 'security', label: t('settings.nav.security'), hint: t('settings.nav.securityHint'), component: SecurityTab },
+      { key: 'api', label: t('settings.nav.api'), hint: t('settings.nav.apiHint'), component: ApiTab },
+      { key: 'privacy', label: t('settings.nav.privacy'), hint: t('settings.nav.privacyHint'), component: PrivacyTab }
     ]
   }
 ]
@@ -142,8 +143,8 @@ export default class SettingsApp extends React.Component<{}, SettingsAppState> {
           <div className="settings-brand">
             <img src="logo.png" alt="" onError={(e: any) => { e.target.style.display = 'none' }} />
             <div className="settings-brand-text">
-              <div className="settings-brand-title">Ui.Vision</div>
-              <div className="settings-brand-sub">Settings{version ? ` · v${version}` : ''}</div>
+              <div className="settings-brand-title">{t('settings.brand')}</div>
+              <div className="settings-brand-sub">{t('settings.brandSub')}{version ? t('settings.versionSuffix', { version }) : ''}</div>
             </div>
           </div>
 

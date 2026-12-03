@@ -21,6 +21,7 @@ import { Input } from 'antd'
 import { isLinux, isMac } from '@/common/ts_utils'
 import { State } from '@/reducers/state'
 import Ext from '@/common/web_extension'
+import { t } from '@/i18n'
 import HardDriveHint from './hard_drive_hint'
 import VisualCompatibility from './visual_compatibility'
 import { colorVerdict, colorsCorrected, worstPatch } from '@/services/visual_compatibility/analyze'
@@ -42,10 +43,10 @@ type SelfTestSummary = { status: 'running' | 'done'; startedAt: string; finished
 const SELF_TEST_IDS = ['host', 'wasm', 'capture', 'input', 'file', 'visual', 'app']
 export function selfTestReportText (s: SelfTestSummary): string {
   const head = s.status !== 'done'
-    ? 'SELFTEST: STILL RUNNING - ' + s.results.length + ' of ' + SELF_TEST_IDS.length + ' tests finished'
-    : s.allOk ? 'SELFTEST: ALL OK - ' + s.results.length + ' tests passed' : 'SELFTEST: PROBLEMS FOUND - ' + s.problems.length + ' of ' + s.results.length + ' tests failed'
+    ? t('settings.xmodules2.reportHeadRunning', { count: s.results.length, total: SELF_TEST_IDS.length })
+    : s.allOk ? t('settings.xmodules2.reportHeadAllOk', { count: s.results.length }) : t('settings.xmodules2.reportHeadProblems', { count: s.problems.length, total: s.results.length })
   const lines = s.results.map((r, i) => (i + 1) + '. ' + (r.ok ? '✓ ' : '✗ ') + r.label + ' - ' + r.title + (r.detail ? ': ' + r.detail : ''))
-  return [head, s.environment, ...lines, 'Checked ' + s.startedAt].join('\n')
+  return [head, s.environment, ...lines, t('settings.xmodules2.reportChecked', { time: s.startedAt })].join('\n')
 }
 
 const OS_KEY = /windows/i.test(navigator.userAgent) ? 'win' : /mac/i.test(navigator.userAgent) ? 'mac' : 'linux'
@@ -203,27 +204,27 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     const step = async (id: string, label: string, fn: () => Promise<TestResult & { skipped?: boolean; report?: any }>) => {
       if (!want(id)) return
       try { results.push({ id, label, ...(await fn()) }) }
-      catch (e) { results.push({ id, label, ok: false, title: label + ' did not finish', detail: String((e as any)?.message || e) }) }
+      catch (e) { results.push({ id, label, ok: false, title: t('settings.xmodules2.stepFailTitle', { label }), detail: String((e as any)?.message || e) }) }
       await publish('running')
     }
     this.setState({ selfTestRunning: true, selfTestSummary: null })
     await publish('running')
     try {
-      await step('host', 'Native host connection', () => { this.testHost(); return waitState('hostTesting', 'hostTest') })
-      await step('wasm', 'WASM image search engine', () => { this.testWasm(); return waitState('wasmTesting', 'wasmTest') })
-      await step('capture', 'Desktop screenshot', () => { this.testCapture(); return waitState('captureTesting', 'captureTest') })
-      await step('input', 'Real mouse input', () => { this.testDesktopInput(); return waitState('inputTesting', 'inputTest') })
-      await step('file', 'Home directory read/write', () => {
-        if (!this.state.rootDir) return Promise.resolve({ ok: true, skipped: true, title: 'Skipped - no home directory set', detail: 'Enter a folder under Home directory and Save to include this test.' })
+      await step('host', t('settings.xmodules2.stepHost'), () => { this.testHost(); return waitState('hostTesting', 'hostTest') })
+      await step('wasm', t('settings.xmodules2.stepWasm'), () => { this.testWasm(); return waitState('wasmTesting', 'wasmTest') })
+      await step('capture', t('settings.xmodules2.stepCapture'), () => { this.testCapture(); return waitState('captureTesting', 'captureTest') })
+      await step('input', t('settings.xmodules2.stepInput'), () => { this.testDesktopInput(); return waitState('inputTesting', 'inputTest') })
+      await step('file', t('settings.xmodules2.stepFile'), () => {
+        if (!this.state.rootDir) return Promise.resolve({ ok: true, skipped: true, title: t('settings.xmodules2.fileSkipTitle'), detail: t('settings.xmodules2.fileSkipDetail') })
         this.testFileRW()
         return waitState('fileTesting', 'fileTest')
       })
-      await step('visual', 'Visual compatibility', () => new Promise<{ report?: any, error?: string }>(resolve => {
+      await step('visual', t('settings.xmodules2.stepVisual'), () => new Promise<{ report?: any, error?: string }>(resolve => {
         this.visualResolve = resolve
         this.setState({ visualAutoToken: (token || 'ui') + '-' + Date.now() })
       }).then(r => {
-        if (r.error || !r.report) return { ok: false, title: 'Visual compatibility check did not finish', detail: r.error || 'no report' }
-        const v = (x: any) => x === 'pass' ? 'passed' : x === 'corrected' ? 'corrected' : x === 'mismatch' ? 'DIFFERS' : 'not checked'
+        if (r.error || !r.report) return { ok: false, title: t('settings.xmodules2.visualFailTitle'), detail: r.error || 'no report' }
+        const v = (x: any) => x === 'pass' ? t('settings.xmodules2.vPass') : x === 'corrected' ? t('settings.xmodules2.vCorrected') : x === 'mismatch' ? t('settings.xmodules2.vDiffers') : t('settings.xmodules2.vNotChecked')
         const rep = r.report
         // A colour verdict other than "passed" carries its worst patch: that
         // number is what support or an AI needs, and the JSON on disk is the
@@ -243,14 +244,14 @@ class XModules2Tab extends React.Component<Props, OwnState> {
           }
         }
       }))
-      await step('app', 'Desktop app test macro', async () => {
+      await step('app', t('settings.xmodules2.stepApp'), async () => {
         const c = await ensureDesktopApp(this.props.config, () => {})
         if (!c.ok) throw new Error(c.text)
         const logs: string[] = []
         const r = await getDesktopAppClient().runScript('extension-self-test', APP_TEST_SCRIPT, l => { logs.push(l.text) })
         return r.ok
-          ? { ok: true, title: 'The desktop app ran the test macro', detail: logs.slice(-3).join(' | ') }
-          : { ok: false, title: 'The desktop app test macro failed', detail: r.error }
+          ? { ok: true, title: t('settings.xmodules2.appRanTitle'), detail: logs.slice(-3).join(' | ') }
+          : { ok: false, title: t('settings.xmodules2.appTestFailed'), detail: r.error }
       })
     } finally {
       this.setState({ selfTestRunning: false })
@@ -260,23 +261,22 @@ class XModules2Tab extends React.Component<Props, OwnState> {
 
   renderSelfTestSummary (s: SelfTestSummary) {
     const done = s.status === 'done'
-    const color = !done ? '#d46b08' : s.allOk ? '#389e0d' : '#cf1322'
     const head = !done
-      ? 'Running… ' + s.results.length + ' of ' + SELF_TEST_IDS.length + ' tests finished - hands off the mouse'
-      : s.allOk ? 'ALL OK - ' + s.results.length + ' tests passed' : 'PROBLEMS FOUND - ' + s.problems.length + ' of ' + s.results.length + ' tests failed'
+      ? t('settings.xmodules2.reportRunning', { count: s.results.length, total: SELF_TEST_IDS.length })
+      : s.allOk ? t('settings.xmodules2.allOkHead', { count: s.results.length }) : t('settings.xmodules2.problemsHead', { count: s.problems.length, total: s.results.length })
     return (
       <div style={{ marginTop: '8px' }} data-testid="selftest-summary">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 'bold', color }}>{head}</span>
+          <span className={!done ? 'settings-warn-bold' : s.allOk ? 'settings-ok' : 'settings-err'} style={{ fontWeight: 'bold' }}>{head}</span>
           {done && (
-            <Button size="small" onClick={() => navigator.clipboard.writeText(selfTestReportText(s)).then(() => message.success('Report copied - paste it to support, the forum, or your AI assistant.'), e => message.error(String(e)))}>
-              Copy report
+            <Button size="small" onClick={() => navigator.clipboard.writeText(selfTestReportText(s)).then(() => message.success(t('settings.xmodules2.reportCopied')), e => message.error(String(e)))}>
+              {t('settings.xmodules2.copyReport')}
             </Button>
           )}
         </div>
         <ol style={{ margin: '6px 0 0', paddingLeft: '22px' }}>
           {s.results.map(r => (
-            <li key={r.id} style={{ color: r.ok ? undefined : '#cf1322' }}>
+            <li key={r.id} className={r.ok ? undefined : 'settings-err'}>
               {r.ok ? '✓' : '✗'} <b>{r.label}</b> - {r.title}{r.detail ? ': ' + r.detail : ''}
             </li>
           ))}
@@ -311,13 +311,13 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     getXModule2API().requestPermission(kind)
       .then((res: any) => {
         if (isMac()) {
-          message.info('If macOS showed an Allow prompt, approve it — the light turns green within a few seconds. No prompt? A stale entry may exist: open System Settings and remove the xmodule2 entry first, then request again.')
+          message.info(t('settings.xmodules2.macHint'))
         } else if (res && res.granted) {
-          message.success('Access granted.')
+          message.success(t('settings.xmodules2.grantedMsg'))
         } else {
           message.info(kind === 'screenRecording'
-            ? 'If the system screenshot dialog appeared, complete it (take/share the screenshot) — that grants capture permanently. If nothing appeared, try again.'
-            : 'If the system sharing dialog appeared, enable input and click Share — the answer is remembered. If nothing appeared, try again.')
+            ? t('settings.xmodules2.screenHint')
+            : t('settings.xmodules2.inputHint'))
         }
       })
       .catch(e => message.error(String((e as any).message || e)))
@@ -344,8 +344,8 @@ class XModules2Tab extends React.Component<Props, OwnState> {
           .then(dataUrl => this.setState({
             captureTest: {
               ok: true,
-              title: `Screen capture working (${Date.now() - started}ms)`,
-              detail: `Captured the display the browser is on (saved to ${path}). The preview below is exactly what desktop vision sees${isMac() ? ' - if it shows only your wallpaper, the Screen Recording grant is stale: remove the xmodule2 entry in System Settings and grant it again.' : '.'}`
+              title: t('settings.xmodules2.capOkTitle', { ms: Date.now() - started }),
+              detail: t('settings.xmodules2.capOkDetail', { path }) + (isMac() ? t('settings.xmodules2.capOkDetailMac') : t('settings.xmodules2.capOkDetailEnd'))
             },
             capturePreview: dataUrl,
             captureTesting: false
@@ -353,14 +353,14 @@ class XModules2Tab extends React.Component<Props, OwnState> {
           .catch(() => this.setState({
             captureTest: {
               ok: true,
-              title: `Screen capture working (${Date.now() - started}ms)`,
-              detail: `Captured to ${path} (preview unavailable).`
+              title: t('settings.xmodules2.capOkTitle', { ms: Date.now() - started }),
+              detail: t('settings.xmodules2.capNoPreviewDetail', { path })
             },
             captureTesting: false
           }))
       )
       .catch(e => this.setState({
-        captureTest: { ok: false, title: 'Screen capture failed', detail: String((e as any).message || e) },
+        captureTest: { ok: false, title: t('settings.xmodules2.capFailTitle'), detail: String((e as any).message || e) },
         captureTesting: false
       }))
   }
@@ -380,7 +380,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
   // "needs the Windows native host").
   showActiveScreen = () => {
     if (OS_KEY === 'linux') {
-      message.info('The display frame is not available on Linux yet — desktop automation captures the display the browser window is on.')
+      message.info(t('settings.xmodules2.linuxFrameMsg'))
       return
     }
 
@@ -388,13 +388,13 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     pHint
       .then(hint => {
         if (OS_KEY === 'win' && !hint) {
-          message.info('No active display to show — is the Desktop Automation host connected? (Run all self-tests above.)')
+          message.info(t('settings.xmodules2.noActiveMsg'))
           return
         }
         return (getNativeCVAPI() as any).showDisplayBorder({ ...(hint || {}), captureVisible: true })
           .then((r: any) => {
             if (r && r.shown === false) {
-              message.info(`Display frame not shown: ${r.reason || 'unknown'}`)
+              message.info(t('settings.xmodules2.frameNotShown', { reason: r.reason || 'unknown' }))
               return
             }
             setTimeout(() => {
@@ -406,9 +406,9 @@ class XModules2Tab extends React.Component<Props, OwnState> {
         const msg = String((e && e.message) || e)
         // an old installed host predates show_display_border — name the cure
         if (/unknown|unsupported|no such|not supported|method/i.test(msg)) {
-          message.error(`The installed Desktop Automation host does not support the display frame yet — please update it (host >= ${MIN_XMODULE2_VERSION}). (${msg})`)
+          message.error(t('settings.xmodules2.hostOldFrame', { version: MIN_XMODULE2_VERSION, msg }))
         } else {
-          message.error(`Could not show the display frame: ${msg}`)
+          message.error(t('settings.xmodules2.frameFail', { msg }))
         }
       })
   }
@@ -416,7 +416,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
   saveRootDir = () => {
     getXFile().setConfig({ rootDir: this.state.rootDir }).then(ok => {
       this.setState({ rootDirDirty: false })
-      message[ok ? 'success' : 'error'](ok ? 'Home directory saved' : 'Could not save home directory')
+      message[ok ? 'success' : 'error'](ok ? t('settings.xmodules2.savedHome') : t('settings.xmodules2.saveHomeFailed'))
       // OPEN-ISSUES 38: the desktop app finds settings.json/keys.json through
       // the host's pointer file — keep it in step with the extension's choice
       // (host 2.1.0+; older hosts do not know the method, which is fine)
@@ -504,11 +504,11 @@ class XModules2Tab extends React.Component<Props, OwnState> {
         if (!hit) {
           finish({
             ok: false,
-            title: 'The native app is installed, but the pointer never arrived on this window.',
-            detail: 'FIRST: did you touch the mouse or trackpad while the test ran? Your own movement overrides the one being tested and this result means nothing — run it again without touching anything. Otherwise, two real causes. (1) ANOTHER WINDOW IS COVERING this one at its centre — the pointer moved, but onto that window instead, so this page never saw it. Move other windows off the browser and test again; that is the likelier cause if desktop macros used to work.' +
+            title: t('settings.xmodules2.inputNoArriveTitle'),
+            detail: t('settings.xmodules2.inputNoArriveBase') +
               (isMac()
-                ? ' (2) macOS is discarding the events entirely: the Accessibility permission above must be green. Grant it via "Request access", then QUIT and reopen the browser so the helper restarts.'
-                : ' (2) The native app is installed but not working — check for an update.')
+                ? t('settings.xmodules2.inputNoArriveMac')
+                : t('settings.xmodules2.inputNoArriveWin'))
           })
           return
         }
@@ -519,9 +519,9 @@ class XModules2Tab extends React.Component<Props, OwnState> {
         if (Math.abs(dx) <= 12 && Math.abs(dy) <= 12) {
           finish({
             ok: true,
-            title: 'Desktop input works.',
-            detail: `The pointer was placed within ${Math.max(Math.abs(dx), Math.abs(dy))}px of the requested spot, so OS-level clicks and keystrokes are being delivered and the screen-coordinate conversion is correct on this display.` +
-              (corrected ? ` (The first shot needed a ${corrected}px calibration — that is the browser's own window-origin estimate, which macro clicks measure away exactly like this test just did.)` : '')
+            title: t('settings.xmodules2.inputOkTitle'),
+            detail: t('settings.xmodules2.inputOkDetail', { distance: Math.max(Math.abs(dx), Math.abs(dy)) }) +
+              (corrected ? t('settings.xmodules2.inputOkCalib', { corrected }) : '')
           })
           return
         }
@@ -529,15 +529,15 @@ class XModules2Tab extends React.Component<Props, OwnState> {
         const ratioX = expectX ? (hit.x + 0) / expectX : 0
         finish({
           ok: false,
-          title: 'Input is delivered, but it lands in the wrong place.',
-          detail: `Asked for (${expectX}, ${expectY}) inside this window and the pointer arrived at (${hit.x}, ${hit.y}) — off by ${dx},${dy}px (about ${ratioX.toFixed(2)}x) even after a calibration shot. Clicks will miss their targets. This is a screen-scaling mismatch, not a permission problem; report it with this display's scaling setting (devicePixelRatio ${window.devicePixelRatio}).`
+          title: t('settings.xmodules2.inputWrongTitle'),
+          detail: t('settings.xmodules2.inputWrongDetail', { x: expectX, y: expectY, ax: hit.x, ay: hit.y, dx, dy, ratio: ratioX.toFixed(2), dpr: window.devicePixelRatio })
         })
       })
       .catch((e: Error) => {
         finish({
           ok: false,
-          title: 'Could not reach the native app.',
-          detail: `${e && e.message ? e.message : e}. Install or update the Desktop Automation module, then try again.`
+          title: t('settings.xmodules2.inputUnreachableTitle'),
+          detail: t('settings.xmodules2.inputUnreachableDetail', { error: e && e.message ? e.message : e })
         })
       })
   }
@@ -571,7 +571,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     Promise.race([api.getVersion(), timeout])
       .then(version => api.getPermissionStatus().then((perms: PermissionStatus) => {
         const permNote = isMac()
-          ? ` · accessibility: ${perms.accessibility ? 'granted' : 'MISSING'} · screen recording: ${perms.screenRecording ? 'granted' : 'MISSING'}`
+          ? ` · accessibility: ${perms.accessibility ? t('settings.xmodules2.permGranted') : t('settings.xmodules2.permMissing')} · screen recording: ${perms.screenRecording ? t('settings.xmodules2.permGranted') : t('settings.xmodules2.permMissing')}`
           : ''
         // Which display is the browser on? Desktop vision follows it.
         return Promise.all([
@@ -584,12 +584,12 @@ class XModules2Tab extends React.Component<Props, OwnState> {
               rect.x + rect.width / 2 >= d.x && rect.x + rect.width / 2 < d.x + d.width &&
               rect.y + rect.height / 2 >= d.y && rect.y + rect.height / 2 < d.y + d.height)
             const where = on
-              ? `browser on "${on.name || 'display ' + on.id}" (${on.width}x${on.height} @${on.scaleFactor}x, ${on.dpi} dpi)${on.isPrimary ? ', primary' : ''}`
-              : 'browser display not detected — desktop vision uses the primary display'
-            displayNote = ` · ${displays.length} display${displays.length > 1 ? 's' : ''} detected, ${where}`
+              ? t('settings.xmodules2.browserOn', { name: on.name || 'display ' + on.id, w: on.width, h: on.height, scale: on.scaleFactor, dpi: on.dpi }) + (on.isPrimary ? t('settings.xmodules2.primarySuffix') : '')
+              : t('settings.xmodules2.browserDisplayUnknown')
+            displayNote = ' · ' + t('settings.xmodules2.displaysDetected', { count: displays.length, where })
           }
           this.setState({
-            hostTest: { ok: true, title: `Native host connected (v${version})`, detail: `One exe serves file access, input, vision, OCR and run-process${permNote}${displayNote}` },
+            hostTest: { ok: true, title: t('settings.xmodules2.hostOkTitle', { version }), detail: t('settings.xmodules2.hostOkDetail', { permNote, displayNote }) },
             hostTesting: false,
             daStatus: 'installed',
             daVersion: String(version || '')
@@ -630,35 +630,29 @@ class XModules2Tab extends React.Component<Props, OwnState> {
         const ok = !!hit && Math.abs(hit.offsetLeft - 70) <= 1 && Math.abs(hit.offsetTop - 40) <= 1
         this.setState({
           wasmTest: ok
-            ? { ok: true, title: `WASM engine working (${Date.now() - started}ms)`, detail: `Found the test pattern at (${Math.round(hit.offsetLeft)},${Math.round(hit.offsetTop)}), score ${hit.score.toFixed(3)}` }
-            : { ok: false, title: 'WASM engine returned a wrong result', detail: JSON.stringify(results).slice(0, 200) },
+            ? { ok: true, title: t('settings.xmodules2.wasmOkTitle', { ms: Date.now() - started }), detail: t('settings.xmodules2.wasmOkDetail', { x: Math.round(hit.offsetLeft), y: Math.round(hit.offsetTop), score: hit.score.toFixed(3) }) }
+            : { ok: false, title: t('settings.xmodules2.wasmWrongTitle'), detail: JSON.stringify(results).slice(0, 200) },
           wasmTesting: false
         })
       })
       .catch(e => this.setState({
-        wasmTest: { ok: false, title: 'WASM engine failed', detail: String(e.message || e) },
+        wasmTest: { ok: false, title: t('settings.xmodules2.wasmFailTitle'), detail: String(e.message || e) },
         wasmTesting: false
       }))
   }
 
   renderPermCard (kind: 'accessibility' | 'screenRecording', title: string, why: string) {
     const granted = this.state.perms ? this.state.perms[kind] : null
-    const dot = granted === null ? '#d9d9d9' : granted ? '#52c41a' : '#f5222d'
-    const label = granted === null ? 'unknown' : granted ? 'Granted' : 'Denied'
+    const dotClass = granted === null ? 'perm-dot perm-dot-unknown' : granted ? 'perm-dot perm-dot-ok' : 'perm-dot perm-dot-error'
+    const label = granted === null ? t('settings.xmodules2.unknown') : granted ? t('settings.xmodules2.granted') : t('settings.xmodules2.denied')
     return (
-      <div style={{
-        padding: '10px 14px', borderRadius: '6px', border: '1px solid #e8e8e8',
-        marginTop: '8px', background: '#fafafa'
-      }}>
+      <div className="perm-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{
-            display: 'inline-block', width: '10px', height: '10px',
-            borderRadius: '50%', background: dot
-          }} />
+          <span className={dotClass} />
           <b>{title}</b>
-          <span style={{ color: granted ? '#389e0d' : '#cf1322' }}>{label}</span>
+          <span className={granted ? 'settings-ok' : 'settings-err'}>{label}</span>
         </div>
-        <div style={{ margin: '6px 0', color: '#666' }}>{why}</div>
+        <div className="settings-muted" style={{ margin: '6px 0' }}>{why}</div>
         {granted ? null : (
           <div style={{ display: 'flex', gap: '8px' }}>
             <Button
@@ -667,11 +661,11 @@ class XModules2Tab extends React.Component<Props, OwnState> {
               loading={this.state.permBusy === kind}
               onClick={() => this.requestPerm(kind)}
             >
-              Request access
+              {t('settings.xmodules2.requestAccess')}
             </Button>
             {isMac() ? (
               <Button size="small" onClick={() => this.openPane(kind)}>
-                Open System Settings
+                {t('settings.xmodules2.openSysSettings')}
               </Button>
             ) : null}
           </div>
@@ -686,7 +680,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
   testFileRW = () => {
     const dir = (this.state.rootDir || '').trim()
     if (!dir) {
-      this.setState({ fileTest: { ok: false, title: 'No home directory set', detail: 'Enter a folder above and press Save first.' } })
+      this.setState({ fileTest: { ok: false, title: t('settings.xmodules2.fileNoDir'), detail: t('settings.xmodules2.fileNoDirDetail') } })
       return
     }
     this.setState({ fileTesting: true, fileTest: null })
@@ -700,20 +694,20 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     // 'different content' instead of the real problem
     api.invoke('create_directory', { path: dir })
       .then((ok: any) => {
-        if (ok === false) throw new Error(`could not create the folder ${dir}`)
+        if (ok === false) throw new Error(t('settings.xmodules2.errCreateFolder', { dir }))
         return api.invoke('write_all_text', { path, content: text })
       })
       .then((ok: any) => {
-        if (ok === false) throw new Error(`could not write ${path} — is the folder writable?`)
+        if (ok === false) throw new Error(t('settings.xmodules2.errWrite', { path }))
         return api.invoke('read_all_text', { path })
       })
       .then((read: any) => {
         const got = typeof read === 'string' ? read : (read && read.content) || ''
-        if (got !== text) throw new Error(`read back different content (${String(got).slice(0, 40)}…)`)
+        if (got !== text) throw new Error(t('settings.xmodules2.errReadBack', { preview: String(got).slice(0, 40) }))
         return api.invoke('delete_file', { path })
       })
-      .then(() => this.setState({ fileTesting: false, fileTest: { ok: true, title: 'Test read/write ok', detail: `Wrote, read back and removed ${path}` } }))
-      .catch((e: any) => this.setState({ fileTesting: false, fileTest: { ok: false, title: 'Read/write test failed', detail: String((e && e.message) || e) } }))
+      .then(() => this.setState({ fileTesting: false, fileTest: { ok: true, title: t('settings.xmodules2.fileOkTitle'), detail: t('settings.xmodules2.fileOkDetail', { path }) } }))
+      .catch((e: any) => this.setState({ fileTesting: false, fileTest: { ok: false, title: t('settings.xmodules2.fileFailTitle'), detail: String((e && e.message) || e) } }))
   }
 
   renderCaptureTest () {
@@ -722,15 +716,16 @@ class XModules2Tab extends React.Component<Props, OwnState> {
         {/* the screenshot test itself runs from "Run all self-tests" at the
             top; only the frame flash keeps its own button */}
         <Button size="small" onClick={this.showActiveScreen}>
-          Show active screen
+          {t('settings.xmodules2.showActive')}
         </Button>
         {this.renderResult(this.state.captureTest)}
         {this.state.capturePreview ? (
-          <a href={this.state.capturePreview} target="_blank" rel="noreferrer" title="Open full-size capture">
+          <a href={this.state.capturePreview} target="_blank" rel="noreferrer" title={t('settings.xmodules2.openFull')}>
             <img
               src={this.state.capturePreview}
-              alt="Desktop capture preview"
-              style={{ marginTop: '8px', maxWidth: '100%', border: '1px solid #d9d9d9', borderRadius: '4px' }}
+              alt={t('settings.xmodules2.altPreview')}
+              className="img-frame"
+              style={{ marginTop: '8px', maxWidth: '100%', borderRadius: '4px' }}
             />
           </a>
         ) : null}
@@ -748,16 +743,14 @@ class XModules2Tab extends React.Component<Props, OwnState> {
       // host always reports granted, so the card simply shows green.
       return (
         <div style={{ marginTop: '20px' }}>
-          <h4>Linux permissions</h4>
+          <h4>{t('settings.xmodules2.linuxTitle')}</h4>
           <p style={{ marginBottom: '4px' }}>
-            On Wayland desktops the system asks once before apps may capture
-            the screen. Request access and confirm the dialog — the desktop
-            remembers the answer.
+            {t('settings.xmodules2.linuxIntro')}
           </p>
-          {this.renderPermCard('screenRecording', 'Screen capture (desktop portal)',
-            'Required to capture the screen for desktop image search and OCR. X11 sessions need no grant.')}
-          {this.renderPermCard('accessibility', 'Remote input (desktop portal)',
-            'Required to send real mouse clicks and keystrokes (XClick, XType) on Wayland desktops. The system asks once; the answer is remembered.')}
+          {this.renderPermCard('screenRecording', t('settings.xmodules2.captureCardTitle'),
+            t('settings.xmodules2.captureCardWhy'))}
+          {this.renderPermCard('accessibility', t('settings.xmodules2.inputCardTitle'),
+            t('settings.xmodules2.inputCardWhy'))}
           {this.renderCaptureTest()}
         </div>
       )
@@ -765,10 +758,9 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     if (!isMac()) {
       return (
         <div style={{ marginTop: '20px' }}>
-          <h4>Desktop capture</h4>
+          <h4>{t('settings.xmodules2.otherTitle')}</h4>
           <p style={{ marginBottom: '4px' }}>
-            Verify the native app can capture the screen for desktop image
-            search and OCR.
+            {t('settings.xmodules2.otherIntro')}
           </p>
           {this.renderCaptureTest()}
         </div>
@@ -776,15 +768,14 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     }
     return (
       <div style={{ marginTop: '20px' }}>
-        <h4>macOS permissions</h4>
+        <h4>{t('settings.xmodules2.macTitle')}</h4>
         <p style={{ marginBottom: '4px' }}>
-          The native app needs two system permissions. The lights update live —
-          after granting, green shows within a few seconds.
+          {t('settings.xmodules2.macIntro')}
         </p>
-        {this.renderPermCard('accessibility', 'Accessibility',
-          'Required to send real mouse clicks and keystrokes (XClick, XType).')}
-        {this.renderPermCard('screenRecording', 'Screen & System Audio Recording',
-          'Required to capture the screen for desktop image search and OCR. Without it, captures silently show only the wallpaper.')}
+        {this.renderPermCard('accessibility', t('settings.xmodules2.accessCardTitle'),
+          t('settings.xmodules2.accessCardWhy'))}
+        {this.renderPermCard('screenRecording', t('settings.xmodules2.screenCardTitle'),
+          t('settings.xmodules2.screenCardWhy'))}
         {this.renderCaptureTest()}
       </div>
     )
@@ -793,11 +784,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
   renderResult (result: TestResult | null) {
     if (!result) return null
     return (
-      <div style={{
-        marginTop: '8px', padding: '8px 12px', borderRadius: '4px',
-        background: result.ok ? '#f6ffed' : '#fff2f0',
-        border: `1px solid ${result.ok ? '#b7eb8f' : '#ffccc7'}`
-      }}>
+      <div className={result.ok ? 'test-result test-result-ok' : 'test-result test-result-err'} style={{ marginTop: '8px' }}>
         <b>{result.title}</b>
         {/* pre-line: the host-connect diagnosis is a bullet list */}
         <div style={{ marginTop: '4px', whiteSpace: 'pre-line' }}>{result.detail}</div>
@@ -808,104 +795,94 @@ class XModules2Tab extends React.Component<Props, OwnState> {
   render () {
     return (
       <div style={{ maxWidth: '640px' }}>
-        <div style={{ padding: '10px 14px', borderRadius: '6px', border: '1px solid #e8e8e8', marginBottom: '12px', background: '#fafafa' }}>
+        <div className="perm-card" style={{ marginBottom: '12px', marginTop: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <Button type="primary" onClick={() => this.runSelfTest(null)} loading={this.state.selfTestRunning} data-testid="run-selftest">Run all self-tests</Button>
-            <span>Runs every test in turn: host connection, WASM engine, desktop screenshot, real mouse input, home directory, visual compatibility, desktop app; the results appear in their sections below. Keep your hands off the mouse while it runs (about half a minute). The report can be copied for support, the forum, or your AI assistant; AI agents get the same run as the MCP tool <code>run_selftest</code>.</span>
+            <Button type="primary" onClick={() => this.runSelfTest(null)} loading={this.state.selfTestRunning} data-testid="run-selftest">{t('settings.xmodules2.runAll')}</Button>
+            <span>{t('settings.xmodules2.runAllDesc')}<code>{t('settings.xmodules2.runAllCode')}</code>{t('settings.xmodules2.runAllDescEnd')}</span>
           </div>
           {this.state.selfTestSummary && this.renderSelfTestSummary(this.state.selfTestSummary)}
         </div>
         {this.state.daStatus === 'installed' && (
-          <HardDriveHint config={this.props.config} updateConfig={this.props.updateConfig} reason="Desktop Automation is installed, so macros can live as files in your home folder — required for the desktop app, and the folder is backed up like any other." />
+          <HardDriveHint config={this.props.config} updateConfig={this.props.updateConfig} reason={t('settings.xmodules2.hddReason')} />
         )}
         {/* The "required since 10.0.151" / V9-downgrade explanation lives in
             the error messages (E347 etc., see routing.ts v9DowngradeNote) and
             on the homepage — NOT here: new users have no old version to miss,
             and the warning only confuses them. */}
         <p>
-          <b>Ui.Vision for Desktop (the Desktop Automation module + helper app) is the new generation of the
-          XModules</b>: one app instead of four, faster start, DPI-aware
-          image search, in-app OCR, and errors that never require a
-          reconnect.{' '}
+          <b>{t('settings.xmodules2.introBold')}</b>{t('settings.xmodules2.introRest')}
           (<a
             href={goUivUrl('https://go.ui.vision/?help=desktop_readmore')}
             target="_blank"
             rel="noopener noreferrer"
-          >read more</a>)
+          >{t('settings.xmodules2.readMore')}</a>)
         </p>
         {/* Outdated host = subtle failures in every desktop command; the
             banner is deliberately the loudest thing on this page. The
             missing-host case keeps its own red Status line below. */}
         {this.state.daStatus === 'installed' && xmoduleVersionOutdated(this.state.daVersion) ? (
-          <div style={{
-            padding: '12px 16px', borderRadius: '6px', marginBottom: '14px',
-            background: '#fff2f0', border: '2px solid #ff4d4f'
-          }}>
-            <div style={{ color: '#cf1322', fontSize: '15px', fontWeight: 'bold' }}>
-              ⚠️ Update needed: the Desktop Automation app is outdated
+          <div className="outdated-banner">
+            <div className="outdated-banner-title">
+              {t('settings.xmodules2.outdatedTitle')}
             </div>
             <div style={{ margin: '6px 0' }}>
-              Installed is v{this.state.daVersion}, but this extension needs at
-              least <b>v{MIN_XMODULE2_VERSION}</b>. Desktop automation commands
-              may fail or misbehave until it is updated.
+              {t('settings.xmodules2.outdatedBody', { installed: this.state.daVersion, required: MIN_XMODULE2_VERSION })}
             </div>
             <a
               href={goUivUrl(`https://go.ui.vision/?help=desktop_${OS_KEY}`)}
               target="_blank"
               rel="noopener noreferrer"
             >
-              <b>Download the latest Desktop Automation module for {OS_LABEL}</b>
+              <b>{t('settings.xmodules2.downloadLatest', { os: OS_LABEL })}</b>
             </a>
           </div>
         ) : null}
         <p>
-          <b>Status:</b>{' '}
+          <b>{t('settings.common.status')}</b>{' '}
           {this.state.daStatus === 'installed' ? (
             <>
-              <span style={{ color: '#389e0d' }}>Installed (v{this.state.daVersion || '?'})</span>{' · '}
+              <span className="settings-ok">{t('settings.xmodules2.installedLine', { v: this.state.daVersion || '?' })}</span>{' · '}
               <a
                 href={goUivUrl(`https://go.ui.vision/?help=da_update_check&xversion=${this.state.daVersion}&kantuversion=${(() => { try { return Ext.runtime.getManifest().version } catch (e) { return '' } })()}`)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Check for updates
+                {t('settings.xmodules2.checkUpdates')}
               </a>
             </>
           ) : this.state.daStatus === 'missing' ? (
             <>
-              <span style={{ color: '#cf1322' }}>Not installed</span>{' — '}
+              <span className="settings-err">{t('settings.xmodules2.notInstalledLine')}</span>{' — '}
               <a
                 href={goUivUrl(`https://go.ui.vision/?help=desktop_${OS_KEY}`)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                download the Desktop Automation module for {OS_LABEL}
+                {t('settings.xmodules2.downloadFor', { os: OS_LABEL })}
               </a>
             </>
-          ) : 'checking…'}
+          ) : t('settings.xmodules2.checkingLine')}
         </p>
 
         {this.state.routingActive ? (
-          <p style={{ color: '#389e0d' }}>
-            <b>Active{this.state.hostVersion ? ` — native app v${this.state.hostVersion}` : ''}:</b>{' '}
-            the native app is installed and serving all macros, desktop
-            vision, file access and local OCR.
+          <p className="settings-ok">
+            <b>{t('settings.xmodules2.activeTitle')}{this.state.hostVersion ? t('settings.xmodules2.activeVersion', { v: this.state.hostVersion }) : ''}:</b>{' '}
+            {t('settings.xmodules2.activeBody')}
           </p>
         ) : null}
 
-        <h4 style={{ marginTop: '8px' }}>Home directory</h4>
+        <h4 style={{ marginTop: '8px' }}>{t('settings.xmodules2.homeTitle')}</h4>
         <p style={{ marginBottom: '6px' }}>
-          Where macros, screenshots and data files live. A path set in an
-          earlier Ui.Vision version applies here automatically.
+          {t('settings.xmodules2.homeIntro')}
         </p>
         <div style={{ display: 'flex', gap: '8px', maxWidth: '480px' }}>
           <Input
             value={this.state.rootDir}
-            placeholder="e.g. C:\Users\me\uivision"
+            placeholder={t('settings.xmodules2.homePh')}
             onChange={e => this.setState({ rootDir: e.target.value, rootDirDirty: true })}
           />
           <Button type="primary" disabled={!this.state.rootDirDirty} onClick={this.saveRootDir}>
-            Save
+            {t('common.save')}
           </Button>
         </div>
         {this.renderResult(this.state.fileTest)}
@@ -915,7 +892,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
             against the next heading */}
         <hr style={{ margin: '24px 0 16px', border: 0, borderTop: '1px solid #eee' }} />
 
-        <h4 style={{ marginTop: 0 }}>Native app (desktop automation, OCR, XRunAndWait)</h4>
+        <h4 style={{ marginTop: 0 }}>{t('settings.xmodules2.nativeAppTitle')}</h4>
         {/* host and real-input tests run from "Run all self-tests" at the top
             (2026-09-15: one button instead of five); their results land here */}
         {this.renderResult(this.state.hostTest)}
@@ -924,9 +901,8 @@ class XModules2Tab extends React.Component<Props, OwnState> {
             and the test would read it as the native app's. Say so while it
             runs, not afterwards. */}
         {this.state.inputTesting ? (
-          <div style={{ marginTop: '8px', color: '#d46b08', fontWeight: 'bold' }}>
-            Moving the mouse pointer — DO NOT touch the mouse or trackpad until this
-            finishes (about a second). Your own movement would be measured instead.
+          <div className="settings-warn-bold" style={{ marginTop: '8px' }}>
+            {t('settings.common.movingPointer')}
           </div>
         ) : null}
         {this.renderResult(this.state.inputTest)}

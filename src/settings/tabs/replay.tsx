@@ -10,12 +10,8 @@ import { requestCrossPageForceReload } from '@/services/storage'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { State } from '@/reducers/state'
-
-const displayConfig = {
-  labelCol: { span: 8 },
-  wrapperCol: { span: 16 }
-}
 
 interface ReplayTabProps {
   config: { [key: string]: any }
@@ -36,10 +32,10 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
     // settings bundle.
     const folder = kind === 'classic' ? 'Demo and QA Test Scripts (Classic)' : 'Demo and QA Test Scripts'
     Modal.confirm({
-      title: 'Restore demo macros?',
-      content: `This resets the "${folder}" folder to the shipped demos: the folder is deleted and written fresh. Changes you made to demo macros — and any of your own macros saved inside that folder — are removed. Macros outside the folder are not touched.`,
-      okText: 'Restore',
-      cancelText: 'Cancel',
+      title: t('settings.replay.restoreTitle'),
+      content: t('settings.replay.restoreBody', { folder }),
+      okText: t('settings.replay.restoreOk'),
+      cancelText: t('common.cancel'),
       onOk: () => {
         this.setState({ restoringDemos: kind })
         return this.props.restoreDemoMacros(kind)
@@ -62,15 +58,15 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
     const onConfigChange = this.onConfigChange
 
     return (
-      <Form>
-        <Form.Item label="Replay Helper" {...displayConfig}>
+      <Form layout="vertical">
+        <Form.Item label={t('settings.replay.helper')}>
           <Checkbox
             onChange={(e: any) =>
               onConfigChange('playScrollElementsIntoView', e.target.checked)
             }
             checked={config.playScrollElementsIntoView}
           >
-            Scroll elements into view during replay
+            {t('settings.replay.scrollIntoView')}
           </Checkbox>
 
           <Checkbox
@@ -79,7 +75,7 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
             }
             checked={config.playHighlightElements}
           >
-            Replay browser animations (adds ~0.2s per command)
+            {t('settings.replay.browserAnimations')}
           </Checkbox>
 
           <Checkbox
@@ -88,7 +84,7 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
             }
             checked={config.playDesktopAnimations !== false}
           >
-            Replay desktop animations (screen border and match boxes)
+            {t('settings.replay.desktopAnimations')}
           </Checkbox>
 
           <Checkbox
@@ -99,38 +95,35 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
             }
             checked={!!config.desktopBorderCaptureVisible}
           >
-            Show border even during remote sessions (border then visible on
-            screenshots)
+            {t('settings.replay.borderRemote')}
           </Checkbox>
         </Form.Item>
 
         <Form.Item
           label={
             <a target="_blank" href="https://go.ui.vision/?help=command_interval">
-              Command Interval
+              {t('settings.replay.interval')}
             </a>
           }
-          {...displayConfig}
         >
           <Select
             style={{ width: '200px' }}
-            placeholder="interval"
+            placeholder={t('settings.replay.intervalPh')}
             value={'' + config.playCommandInterval}
             onChange={(val) => onConfigChange('playCommandInterval', val)}
           >
-            <Select.Option value={'0'}>Fast (no delay)</Select.Option>
-            <Select.Option value={'0.3'}>Medium (0.3s delay)</Select.Option>
-            <Select.Option value={'2'}>Slow (2s delay)</Select.Option>
+            <Select.Option value={'0'}>{t('settings.replay.fast')}</Select.Option>
+            <Select.Option value={'0.3'}>{t('settings.replay.medium')}</Select.Option>
+            <Select.Option value={'2'}>{t('settings.replay.slow')}</Select.Option>
           </Select>
         </Form.Item>
 
         <Form.Item
           label={
             <a target="_blank" href="https://go.ui.vision/?help=timeout_pageload">
-              !TIMEOUT_PAGELOAD
+              {t('settings.replay.varTimeoutPageload')}
             </a>
           }
-          {...displayConfig}
         >
           <Input
             type="number"
@@ -138,18 +131,17 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
             style={{ width: '70px' }}
             value={config.timeoutPageLoad}
             onChange={(e) => onConfigChange('timeoutPageLoad', e.target.value)}
-            placeholder="in seconds"
+            placeholder={t('settings.replay.inSeconds')}
           />
-          <span className="tip">Max. time for new page load</span>
+          <span className="tip">{t('settings.replay.timeoutPageLoadTip')}</span>
         </Form.Item>
 
         <Form.Item
           label={
             <a target="_blank" href="https://go.ui.vision/?help=timeout_wait">
-              !TIMEOUT_WAIT
+              {t('settings.replay.varTimeoutWait')}
             </a>
           }
-          {...displayConfig}
         >
           <Input
             type="number"
@@ -157,17 +149,16 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
             style={{ width: '70px' }}
             value={config.timeoutElement}
             onChange={(e) => onConfigChange('timeoutElement', e.target.value)}
-            placeholder="in seconds"
+            placeholder={t('settings.replay.inSeconds')}
           />
-          <span className="tip">Max. time per step</span>
+          <span className="tip">{t('settings.replay.timeoutElementTip')}</span>
         </Form.Item>
         <Form.Item
           label={
             <a target="_blank" href="https://go.ui.vision/?help=timeout_macro">
-              !TIMEOUT_MACRO
+              {t('settings.replay.varTimeoutMacro')}
             </a>
           }
-          {...displayConfig}
         >
           <Input
             type="number"
@@ -175,17 +166,16 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
             style={{ width: '70px' }}
             value={config.timeoutMacro}
             onChange={(e) => onConfigChange('timeoutMacro', e.target.value)}
-            placeholder="in seconds"
+            placeholder={t('settings.replay.inSeconds')}
           />
-          <span className="tip">Max. overall macro runtime</span>
+          <span className="tip">{t('settings.replay.timeoutMacroTip')}</span>
         </Form.Item>
         <Form.Item
           label={
             <a target="_blank" href="https://go.ui.vision/?help=timeout_download">
-              !TIMEOUT_DOWNLOAD
+              {t('settings.replay.varTimeoutDownload')}
             </a>
           }
-          {...displayConfig}
         >
           <Input
             type="number"
@@ -193,36 +183,36 @@ class ReplayTab extends React.Component<ReplayTabProps, { restoringDemos: string
             style={{ width: '70px' }}
             value={config.timeoutDownload}
             onChange={(e) => onConfigChange('timeoutDownload', e.target.value)}
-            placeholder="in seconds"
+            placeholder={t('settings.replay.inSeconds')}
           />
-          <span className="tip">Max. allowed time for file</span>
+          <span className="tip">{t('settings.replay.timeoutDownloadTip')}</span>
         </Form.Item>
-        <Form.Item label="For Tech Support/QA" {...displayConfig}>
+        <Form.Item label={t('settings.replay.techSupport')}>
           {/* one flex row: default-height buttons match the label's line
               height, so the label, the text and the buttons sit on one
               baseline (small buttons left the label hanging low) */}
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <span>Restore Demo Macros:</span>
+            <span>{t('settings.replay.restoreDemos')}</span>
             {/* the restore writes ~50 macros plus csv/vision resources and
                 takes many seconds — without the spinner the button looked
                 hung until the toast finally appeared (user report) */}
             <Button
               loading={this.state.restoringDemos === 'js'}
               disabled={!!this.state.restoringDemos && this.state.restoringDemos !== 'js'}
-              onClick={() => this.restoreDemos('js', 'JavaScript demo macros restored.')}
+              onClick={() => this.restoreDemos('js', t('settings.replay.restoredJs'))}
             >
-              JavaScript
+              {t('settings.replay.jsBtn')}
             </Button>
             <Button
               loading={this.state.restoringDemos === 'classic'}
               disabled={!!this.state.restoringDemos && this.state.restoringDemos !== 'classic'}
-              onClick={() => this.restoreDemos('classic', 'Classic demo macros restored.')}
+              onClick={() => this.restoreDemos('classic', t('settings.replay.restoredClassic'))}
             >
-              Classic
+              {t('settings.replay.classicBtn')}
             </Button>
           </div>
           <div style={{ fontSize: '12px', opacity: 0.75, marginTop: '8px' }}>
-            Restore rewrites the &quot;Demo and QA Test Scripts&quot; folder with the shipped demos. Updates refresh it while it exists; a deleted folder stays deleted. Keep your own macros outside it.
+            {t('settings.replay.restoreNote')}
           </div>
         </Form.Item>
       </Form>

@@ -83,14 +83,21 @@
     transition: background 0.15s;
 
     &:hover {
-      background: #eef2f7;
-      color: #1a6ce0;
+      background: #eef1f4;
+      color: #1a1a1a;
     }
 
     &.active {
-      background: #e7f0fd;
-      color: #1a6ce0;
-      font-weight: 600;
+      background: #e8eaed;
+      color: #1a1a1a;
+      font-weight: 700;
+    }
+
+    // calm focus cue (same treatment as the side panel): thin neutral ring
+    // with an offset — never a thick dark outline, never outline:none bare
+    &:focus-visible {
+      outline: 2px solid #1a1a1a;
+      outline-offset: 1px;
     }
   }
 }
@@ -143,9 +150,102 @@
     color: #aaa;
   }
 
-  label[title='Replay Helper'],
-  label[title='Ui.Vision Side Panel'] {
-    align-items: start;
+  // forms are layout="vertical" now (labels above controls) — no label-column
+  // alignment rules needed
+
+  // -----------------------------------------------------------------------
+  // status + surface tokens (calm pass) — hue carries STATE only
+  // (warning/success/error); decorative accent blue is gone. Muted is the
+  // one neutral grey for secondary text (was #6b7280/#555/#666/#888).
+  // -----------------------------------------------------------------------
+
+  .settings-ok {
+    color: #389e0d;
+  }
+
+  .settings-err {
+    color: #cf1322;
+  }
+
+  .settings-warn-bold {
+    color: #d46b08;
+    font-weight: bold;
+  }
+
+  .settings-muted {
+    color: #6b7280;
+  }
+
+  .perm-card {
+    padding: 10px 14px;
+    border-radius: 6px;
+    border: 1px solid #e8e8e8;
+    background: #fafafa;
+  }
+
+  .perm-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  .perm-dot-unknown {
+    background: #d9d9d9;
+  }
+
+  .perm-dot-ok {
+    background: #52c41a;
+  }
+
+  .perm-dot-error {
+    background: #f5222d;
+  }
+
+  .test-result {
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 4px;
+  }
+
+  .test-result-ok {
+    background: #f6ffed;
+    border: 1px solid #b7eb8f;
+  }
+
+  .test-result-err {
+    background: #fff2f0;
+    border: 1px solid #ffccc7;
+  }
+
+  .outdated-banner {
+    padding: 12px 16px;
+    border-radius: 6px;
+    background: #fff2f0;
+    border: 2px solid #ff4d4f;
+  }
+
+  .outdated-banner-title {
+    color: #cf1322;
+    font-size: 15px;
+    font-weight: bold;
+  }
+
+  .da-note-card {
+    background: #f6f8fa;
+    border-radius: 6px;
+  }
+
+  .da-test-log {
+    background: #f4f6f9;
+  }
+
+  .img-frame {
+    border: 1px solid #d9d9d9;
+  }
+
+  .vc-section {
+    border: 1px solid #d9d9d9;
   }
 
   .row {
@@ -415,12 +515,17 @@ html[data-theme='dark'] {
 
       &:hover {
         background: #2b323c;
-        color: #7ea3e1;
+        color: #f6f6f9;
       }
 
       &.active {
-        background: #2b3a51;
-        color: #7ea3e1;
+        background: #353b46;
+        color: #f6f6f9;
+        font-weight: 700;
+      }
+
+      &:focus-visible {
+        outline-color: #f6f6f9;
       }
     }
   }
@@ -446,6 +551,75 @@ html[data-theme='dark'] {
 
     .ai-tab .ai-response pre {
       border-color: #444;
+    }
+
+    // status hues keep their hue but lighten for dark-surface contrast
+    .settings-ok {
+      color: #7cc47f;
+    }
+
+    .settings-err {
+      color: #ff7875;
+    }
+
+    .settings-warn-bold {
+      color: #e8a33d;
+    }
+
+    .settings-muted {
+      color: #9aa3ad;
+    }
+
+    .perm-card {
+      border-color: #353b46;
+      background: #2b323c;
+    }
+
+    .perm-dot-unknown {
+      background: #5a6472;
+    }
+
+    .perm-dot-ok {
+      background: #61b563;
+    }
+
+    .perm-dot-error {
+      background: #e5484d;
+    }
+
+    .test-result-ok {
+      background: #1d2b1d;
+      border-color: #3a5c3a;
+    }
+
+    .test-result-err {
+      background: #2f1d1d;
+      border-color: #5c3a3a;
+    }
+
+    .outdated-banner {
+      background: #2f1d1d;
+      border-color: #b04141;
+    }
+
+    .outdated-banner-title {
+      color: #ff7875;
+    }
+
+    .da-note-card {
+      background: #2b323c;
+    }
+
+    .da-test-log {
+      background: #1f242b;
+    }
+
+    .img-frame {
+      border-color: #353b46;
+    }
+
+    .vc-section {
+      border-color: #353b46;
     }
   }
 }

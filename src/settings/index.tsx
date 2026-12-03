@@ -9,7 +9,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider } from 'react-redux'
 import { ConfigProvider } from 'antd'
-import en_US from 'antd/lib/locale/en_US'
+import vi_VN from 'antd/lib/locale/vi_VN'
 import 'antd/dist/reset.css'
 
 import { store } from '@/redux'
@@ -98,15 +98,17 @@ Promise.all([
     }
   })
 
-  document.title = 'Ui.Vision Settings'
+  document.title = 'RPA Settings'
 
   root.render(
     <ConfigProvider
-      locale={en_US}
+      locale={vi_VN}
       theme={{
         token: {
           borderRadius: 8,
-          colorPrimary: '#1a6ce0'
+          // calm primary — same near-black token as the side panel
+          // (sidepanel-theme.scss); antd derives hover/active shades from it
+          colorPrimary: '#1a1a1a'
         }
       }}
     >

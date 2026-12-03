@@ -4,6 +4,7 @@
 // same flow as Settings > General's selector.
 import React from 'react'
 import { Alert, Button, Modal, message } from 'antd'
+import { t } from '@/i18n'
 import { getStorageManager, StorageStrategyType, StorageTarget, requestCrossPageForceReload } from '@/services/storage'
 import { hostConnectDiagnosisOf } from '@/services/xmodules2/native'
 
@@ -18,7 +19,7 @@ function showHostError (what: string, e: any) {
     return
   }
   Modal.error({
-    title: `${what}: ${diag.title}`,
+    title: t('settings.hdd.errorTitle', { what, title: diag.title }),
     width: 640,
     content: <div style={{ whiteSpace: 'pre-wrap' }}>{diag.detail}</div>
   })
@@ -42,12 +43,12 @@ export default class HardDriveHint extends React.Component<Props, { busy: boolea
     this.setState({ copying: true })
     man.isStrategyTypeAvailable(StorageStrategyType.XFile)
       .then((ok: boolean) => {
-        if (!ok) throw new Error('hard-drive storage is not available (is Desktop Automation installed and the home folder set?)')
+        if (!ok) throw new Error(t('settings.hdd.errNoStorage'))
         const src = man.getStorageForTarget(StorageTarget.Macro, StorageStrategyType.Browser)
         const dst = man.getStorageForTarget(StorageTarget.Macro, StorageStrategyType.XFile)
         return src.readR('/', 'Text').then((items: Array<{ filePath: string; content: any }>) => {
           const macros = items.filter(i => i && i.content).map(i => ({ rel: src.relativePath(i.filePath), content: i.content }))
-          if (!macros.length) throw new Error('there are no macros in browser storage')
+          if (!macros.length) throw new Error(t('settings.hdd.errNoMacros'))
           return Promise.all(macros.map(m => dst.fileExists(m.rel).catch(() => false))).then((exists: boolean[]) => {
             const clashes = macros.filter((_, i) => exists[i]).map(m => m.rel)
             const write = () => macros.reduce((p: Promise<any>, m) => p.then(() => {
@@ -57,23 +58,23 @@ export default class HardDriveHint extends React.Component<Props, { busy: boolea
               const ensure = dir && dir !== '.' && dir !== '/' ? dst.ensureDirectory(dir) : Promise.resolve()
               return ensure.then(() => dst.write(m.rel, copy))
             }), Promise.resolve()).then(() => {
-              message.success(`${macros.length} macro${macros.length === 1 ? '' : 's'} copied to the hard-drive macro folder`, 5)
+              message.success(t('settings.hdd.copied', { count: macros.length }), 5)
               try { requestCrossPageForceReload() } catch (e) { /* tree refresh is cosmetic */ }
             })
             if (!clashes.length) return write()
             return new Promise<void>((resolve) => {
               Modal.confirm({
-                title: `${clashes.length} file${clashes.length === 1 ? '' : 's'} would be overwritten`,
+                title: t('settings.hdd.overwriteTitle', { count: clashes.length }),
                 content: (
                   <div>
-                    <p>These macros already exist in the hard-drive folder and would be replaced by the browser-storage version:</p>
-                    <pre style={{ maxHeight: 200, overflow: 'auto', fontSize: 12 }}>{clashes.slice(0, 40).join('\n')}{clashes.length > 40 ? `\n… and ${clashes.length - 40} more` : ''}</pre>
-                    <p>{macros.length - clashes.length} other macro{macros.length - clashes.length === 1 ? '' : 's'} would be added without conflict.</p>
+                    <p>{t('settings.hdd.overwriteBody')}</p>
+                    <pre style={{ maxHeight: 200, overflow: 'auto', fontSize: 12 }}>{clashes.slice(0, 40).join('\n')}{clashes.length > 40 ? '\n' + t('settings.hdd.overwriteMore', { count: clashes.length - 40 }) : ''}</pre>
+                    <p>{t('settings.hdd.addedClean', { count: macros.length - clashes.length })}</p>
                   </div>
                 ),
-                okText: 'Overwrite and copy all',
+                okText: t('settings.hdd.overwriteOk'),
                 okType: 'danger',
-                cancelText: 'Cancel',
+                cancelText: t('common.cancel'),
                 onOk: () => write().then(resolve, resolve),
                 onCancel: () => resolve()
               })
@@ -81,7 +82,7 @@ export default class HardDriveHint extends React.Component<Props, { busy: boolea
           })
         })
       })
-      .catch((e: Error) => showHostError('Copy failed', e))
+      .catch((e: Error) => showHostError(t('settings.hdd.copyFailed'), e))
       .then(() => this.setState({ copying: false }))
   }
 
@@ -90,23 +91,23 @@ export default class HardDriveHint extends React.Component<Props, { busy: boolea
     this.setState({ busy: true })
     man.isStrategyTypeAvailable(StorageStrategyType.XFile)
       .then((ok: boolean) => {
-        if (!ok) throw new Error('hard-drive storage is not available')
+        if (!ok) throw new Error(t('settings.hdd.errNoStorageShort'))
         this.props.updateConfig({ storageMode: StorageStrategyType.XFile })
         return man.setCurrentStrategyType(StorageStrategyType.XFile)
       })
       .then(() => {
-        message.success('Macros are now stored on the hard drive (home folder > macros)', 4)
+        message.success(t('settings.hdd.switched'), 4)
         Modal.info({
-          title: 'Hard-drive mode is on',
+          title: t('settings.hdd.onTitle'),
           content: (
             <div>
-              <p>Macros now live as files in your home folder's <b>macros</b> subfolder (Settings &gt; Desktop Automation &gt; Setup (XModules2) shows the folder).</p>
-              <p>Macros that were in browser storage are not moved automatically: use <b>Settings &gt; General &gt; Restore demo macros</b> for the demos, and the macro tree's right-click <b>Copy to Macro Folder</b> for your own macros (switch back to browser mode to see them).</p>
+              <p>{t('settings.hdd.onBody1')}<b>{t('settings.hdd.onBody1B')}</b>{t('settings.hdd.onBody2')}</p>
+              <p>{t('settings.hdd.onBody3')}<b>{t('settings.hdd.onBody3B')}</b>{t('settings.hdd.onBody4')}<b>{t('settings.hdd.onBody4B')}</b>{t('settings.hdd.onBody5')}</p>
             </div>
           )
         })
       })
-      .catch((e: Error) => showHostError('Could not switch to hard-drive mode', e))
+      .catch((e: Error) => showHostError(t('settings.hdd.switchFailed'), e))
       .then(() => this.setState({ busy: false }))
   }
 
@@ -118,13 +119,13 @@ export default class HardDriveHint extends React.Component<Props, { busy: boolea
         type="info"
         showIcon
         style={{ marginBottom: 12, maxWidth: 760 }}
-        message="Hard-drive mode recommended"
+        message={t('settings.hdd.recommended')}
         description={
           <div>
-            <div>{reason} Macros are currently kept inside the browser (browser storage).</div>
-            <Button size="small" type="primary" style={{ marginTop: 8 }} loading={this.state.busy} onClick={this.switchNow}>Switch to hard-drive mode now</Button>
-            <Button size="small" style={{ marginTop: 8, marginLeft: 8 }} loading={this.state.copying} onClick={this.copyToDisk}>Copy macros from the browser storage to the hard drive</Button>
-            <div style={{ color: '#6b7280', marginTop: 6 }}>The copy keeps folders and asks before overwriting files that already exist in the folder.</div>
+            <div>{reason}{t('settings.hdd.currentBrowser')}</div>
+            <Button size="small" type="primary" style={{ marginTop: 8 }} loading={this.state.busy} onClick={this.switchNow}>{t('settings.hdd.switchNow')}</Button>
+            <Button size="small" style={{ marginTop: 8, marginLeft: 8 }} loading={this.state.copying} onClick={this.copyToDisk}>{t('settings.hdd.copyNow')}</Button>
+            <div className="settings-muted" style={{ marginTop: 6 }}>{t('settings.hdd.copyNote')}</div>
           </div>
         }
       />

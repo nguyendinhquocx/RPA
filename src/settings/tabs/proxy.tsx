@@ -9,14 +9,10 @@ import { Checkbox, Form, Input, message, Radio } from 'antd'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import ipc from '@/common/ipc/ipc_cs'
 import { parseProxyUrl } from '@/services/proxy'
 import { State } from '@/reducers/state'
-
-const displayConfig = {
-  labelCol: { span: 8 },
-  wrapperCol: { span: 16 }
-}
 
 interface ProxyTabProps {
   config: { [key: string]: any }
@@ -69,29 +65,29 @@ class ProxyTab extends React.Component<ProxyTabProps, ProxyTabState> {
     const proxyOn = this.state.proxyOn !== null ? this.state.proxyOn : !!this.props.proxy
 
     return (
-      <Form>
-        <Form.Item label="Default Proxy (IP:Port)" {...displayConfig}>
+      <Form layout="vertical">
+        <Form.Item label={t('settings.proxy.addressLabel')}>
           <Input
             type="text"
             style={{ width: '300px' }}
             value={config.defaultProxy}
             onChange={(e) => onConfigChange('defaultProxy', e.target.value)}
-            placeholder="eg. http://0.0.0.0:1234"
+            placeholder={t('settings.proxy.addressPh')}
           />
         </Form.Item>
-        <Form.Item label="User name, Password" {...displayConfig}>
+        <Form.Item label={t('settings.proxy.authLabel')}>
           <Input
             type="text"
             style={{ width: '300px' }}
             value={config.defaultProxyAuth}
             onChange={(e) => onConfigChange('defaultProxyAuth', e.target.value)}
-            placeholder="eg. admin, mypassword"
+            placeholder={t('settings.proxy.authPh')}
           />
         </Form.Item>
-        <Form.Item label="Status" {...displayConfig}>
+        <Form.Item label={t('settings.proxy.statusLabel')}>
           <Radio.Group value={proxyOn ? 'on' : 'off'}>
-            <Radio value="on" onClick={() => this.onChangeProxyStatus('on')}>Proxy ON</Radio>
-            <Radio value="off" onClick={() => this.onChangeProxyStatus('off')}>Proxy OFF</Radio>
+            <Radio value="on" onClick={() => this.onChangeProxyStatus('on')}>{t('settings.proxy.on')}</Radio>
+            <Radio value="off" onClick={() => this.onChangeProxyStatus('off')}>{t('settings.proxy.off')}</Radio>
           </Radio.Group>
 
           <Checkbox
@@ -101,11 +97,11 @@ class ProxyTab extends React.Component<ProxyTabProps, ProxyTabState> {
             checked={config.turnOffProxyAfterReplay}
             style={{ marginTop: '10px' }}
           >
-            Turn off at end of replay (Proxy controlled by{' '}
+            {t('settings.proxy.offAfterReplay')}
             <a href="https://go.ui.vision/?cmd=setproxy" target="_blank">
-              setProxy command
+              {t('settings.proxy.offAfterReplayLink')}
             </a>
-            )
+            {t('settings.proxy.offAfterReplayEnd')}
           </Checkbox>
         </Form.Item>
       </Form>

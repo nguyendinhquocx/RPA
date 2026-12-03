@@ -6,6 +6,7 @@ import { Button, Input, message } from 'antd'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { compose, setIn, updateIn } from '@/common/utils'
 import Ext from '@/common/web_extension'
 import { isMac } from '@/common/ts_utils'
@@ -151,11 +152,11 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
         if (!got) {
           finish({
             ok: false,
-            title: 'The XModule is installed, but the pointer never arrived on this window.',
-            detail: 'FIRST: did you touch the mouse or trackpad while the test ran? Your own movement overrides the one being tested and this result means nothing — run it again without touching anything. Otherwise, two real causes. (1) ANOTHER WINDOW IS COVERING this one at its centre — the pointer moved, but onto that window instead, so this page never saw it. Move other windows off the browser and test again; that is the likelier cause if desktop macros used to work.' +
+            title: t('settings.xmodules.inputNoArriveTitle'),
+            detail: t('settings.xmodules.inputNoArriveBase') +
               (isMac()
-                ? ' (2) macOS is discarding the events entirely: open System Settings > Privacy & Security > Accessibility and switch ON "kantu-xy-host" (Ui.Vision\'s RealUser helper — the browser itself does not appear in that list), then QUIT and reopen the browser so the helper restarts. A stale entry left from an older XModules version looks enabled but points at a path that no longer exists: switch it off and on again to re-grant it.'
-                : ' (2) The RealUser XModule is installed but not working — check for an update.')
+                ? t('settings.xmodules.inputNoArriveMac')
+                : t('settings.xmodules.inputNoArriveWin'))
           })
           return
         }
@@ -166,8 +167,8 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
         if (Math.abs(dx) <= 12 && Math.abs(dy) <= 12) {
           finish({
             ok: true,
-            title: 'Desktop input works.',
-            detail: `The pointer was placed within ${Math.max(Math.abs(dx), Math.abs(dy))}px of the requested spot, so OS-level clicks and keystrokes are being delivered and the screen-coordinate conversion is correct on this display.`
+            title: t('settings.xmodules.inputOkTitle'),
+            detail: t('settings.xmodules.inputOkDetail', { distance: Math.max(Math.abs(dx), Math.abs(dy)) })
           })
           return
         }
@@ -175,15 +176,15 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
         const ratioX = expectX ? ((got as any).x + 0) / expectX : 0
         finish({
           ok: false,
-          title: 'Input is delivered, but it lands in the wrong place.',
-          detail: `Asked for (${expectX}, ${expectY}) inside this window and the pointer arrived at (${(got as any).x}, ${(got as any).y}) — off by ${dx},${dy}px (about ${ratioX.toFixed(2)}x). Clicks will miss their targets. This is a screen-scaling mismatch, not a permission problem; report it with this display's scaling setting (devicePixelRatio ${window.devicePixelRatio}).`
+          title: t('settings.xmodules.inputWrongTitle'),
+          detail: t('settings.xmodules.inputWrongDetail', { x: expectX, y: expectY, ax: (got as any).x, ay: (got as any).y, dx, dy, ratio: ratioX.toFixed(2), dpr: window.devicePixelRatio })
         })
       })
       .catch((e: Error) => {
         finish({
           ok: false,
-          title: 'Could not reach the RealUser XModule.',
-          detail: `${e && e.message ? e.message : e}. Install or update the XModule, then try again.`
+          title: t('settings.xmodules.inputUnreachableTitle'),
+          detail: t('settings.xmodules.inputUnreachableDetail', { error: e && e.message ? e.message : e })
         })
       })
   }
@@ -221,8 +222,8 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
           img.onload = () => {
             finish({
               ok: true,
-              title: `Desktop capture works — ${img.naturalWidth} x ${img.naturalHeight} px.`,
-              detail: 'Check the picture below: it must show your SCREEN. If it shows only the desktop wallpaper with every window missing, macOS is withholding Screen Recording — grant it (see the failure text) and capture again. If the screen looks right, the capture side is fine, and a macro that still finds nothing has a reader or anchor-image problem instead.',
+              title: t('settings.xmodules.shotOkTitle', { w: img.naturalWidth, h: img.naturalHeight }),
+              detail: t('settings.xmodules.shotOkDetail'),
               preview: dataUrl
             })
             resolve()
@@ -230,8 +231,8 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
           img.onerror = () => {
             finish({
               ok: false,
-              title: 'The host produced a file, but it is not a readable image.',
-              detail: `Saved at '${filePath}'. Reinstall or update the DesktopAutomation XModule.`
+              title: t('settings.xmodules.shotNotImageTitle'),
+              detail: t('settings.xmodules.shotNotImageDetail', { path: filePath })
             })
             resolve()
           }
@@ -242,10 +243,10 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
         const msg = (e && e.message) || String(e)
         finish({
           ok: false,
-          title: 'No desktop capture was produced.',
-          detail: `${msg}. ` + (isMac()
-            ? 'On macOS this is Screen Recording. Open System Settings > Privacy & Security > Screen Recording, find "kantu-cv-host" (Ui.Vision\'s DesktopAutomation helper — the browser itself does not need to be in this list), and TOGGLE IT OFF AND ON even if it already shows as enabled: macOS re-confirms screen recording periodically, and an entry whose grant has quietly lapsed looks exactly like an enabled one while every capture fails. Then QUIT and reopen the browser so the helper restarts. If the helper is not listed at all, switch it on after the next capture attempt prompts for it. (Measured on macOS 26: this exact state let Firefox capture while Chrome got "Failed." from the same helper — re-granting fixed it; adding the browser to the list did nothing.)'
-            : 'Check that the DesktopAutomation XModule is installed and up to date.')
+          title: t('settings.xmodules.shotNoCaptureTitle'),
+          detail: msg + '. ' + (isMac()
+            ? t('settings.xmodules.shotNoCaptureMac')
+            : t('settings.xmodules.shotNoCaptureOther'))
         })
       })
   }
@@ -253,8 +254,8 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
   refreshModuleStatus = (mod: any) => {
     mod.getVersion().then((data: any) => {
       const { installed, version } = data
-      const msg = installed ? `Installed (v${version})` : 'Not Installed'
-      message.info(`status updated: ${msg}`)
+      const msg = installed ? t('settings.common.installedVersion', { version }) : t('settings.common.notInstalled')
+      message.info(t('settings.common.statusUpdated', { status: msg }))
 
       const p = !installed || !mod.initConfig ? Promise.resolve() : mod.initConfig()
 
@@ -275,11 +276,11 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
 
     return (
       <div className="xmodule-status">
-        <label>Status:</label>
+        <label>{t('settings.xmodules.statusLabel')}</label>
 
         {data && data.installed ? (
           <div className="status-box">
-            <span>Installed (v{data.version})</span>
+            <span>{t('settings.common.installedVersion', { version: data.version })}</span>
             <a
               target="_blank"
               href={mod.checkUpdateLink(
@@ -287,14 +288,14 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
                 Ext.runtime.getManifest().version
               )}
             >
-              Check for update
+              {t('settings.xmodules.checkUpdate')}
             </a>
           </div>
         ) : (
           <div className="status-box">
-            <span>Not Installed</span>
+            <span>{t('settings.common.notInstalled')}</span>
             <a href={mod.downloadLink()} target="_blank">
-              Download it
+              {t('settings.xmodules.downloadIt')}
             </a>
           </div>
         )}
@@ -310,23 +311,23 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
         <div className="xmodule-item">
           <div className="xmodule-title">
             <span>
-              <b>FileAccess XModule</b> - Read and write to your hard drive
+              <b>{t('settings.xmodules.fileAccess')}</b>{t('settings.xmodules.fileAccessDesc')}
             </span>
             <a href={getXFile().infoLink()} target="_blank">
-              More Info
+              {t('settings.common.moreInfo')}
             </a>
             <Button type="primary" onClick={() => this.refreshModuleStatus(getXFile())}>
-              Test it
+              {t('settings.xmodules.testIt')}
             </Button>
           </div>
 
           {this.renderModuleStatus(getXFile())}
 
           <div className="xmodule-settings">
-            <h3>Settings</h3>
+            <h3>{t('settings.xmodules.settingsTitle')}</h3>
             <div className="xmodule-settings-item">
               <div className="settings-detail">
-                <label>Home Folder</label>
+                <label>{t('settings.xmodules.homeFolder')}</label>
                 <div className="settings-detail-content">
                   <Input
                     type="text"
@@ -389,7 +390,7 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
                 </div>
               </div>
               <div className="settings-desc">
-                In this folder, Ui.Vision creates /macros, /images, /datasources
+                {t('settings.xmodules.homeDesc')}
               </div>
             </div>
           </div>
@@ -398,21 +399,21 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
         <div className="xmodule-item">
           <div className="xmodule-title">
             <span>
-              <b>RealUser XModule</b> - Click / Type / Drag with OS native events
+              <b>{t('settings.xmodules.realUser')}</b>{t('settings.xmodules.realUserDesc')}
             </span>
             <a href={getXUserIO().infoLink()} target="_blank">
-              More Info
+              {t('settings.common.moreInfo')}
             </a>
             <Button type="primary" onClick={() => this.refreshModuleStatus(getXUserIO())}>
-              Test it
+              {t('settings.xmodules.testIt')}
             </Button>
             <Button
               style={{ marginLeft: '8px' }}
               loading={this.state.inputTesting}
               onClick={this.testDesktopInput}
-              title="Moves the real mouse pointer for about a second — do not touch the mouse while it runs"
+              title={t('settings.xmodules.inputTestTitle')}
             >
-              Test real input
+              {t('settings.xmodules.testRealInput')}
             </Button>
           </div>
 
@@ -423,24 +424,19 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
               and the test would read it as the XModule's. Say so while it
               runs, not afterwards. */}
           {this.state.inputTesting ? (
-            <div
-              className="check-result"
-              style={{ marginTop: '8px', color: '#d46b08', fontWeight: 'bold' }}
-            >
-              Moving the mouse pointer — DO NOT touch the mouse or trackpad until this
-              finishes (about a second). Your own movement would be measured instead.
+            <div className="check-result settings-warn-bold" style={{ marginTop: '8px' }}>
+              {t('settings.common.movingPointer')}
             </div>
           ) : null}
 
           {this.state.inputTest ? (
             <div
               className="check-result"
-              style={{
-                marginTop: '8px',
-                color: this.state.inputTest.ok ? '#389e0d' : '#cf1322'
-              }}
+              style={{ marginTop: '8px' }}
             >
-              <b>{this.state.inputTest.title}</b>
+              <div className={this.state.inputTest.ok ? 'settings-ok' : 'settings-err'} style={{ fontWeight: 'bold' }}>
+                {this.state.inputTest.title}
+              </div>
               <div style={{ marginTop: '4px' }}>{this.state.inputTest.detail}</div>
             </div>
           ) : null}
@@ -449,21 +445,21 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
         <div className="xmodule-item">
           <div className="xmodule-title">
             <span>
-              <b>DesktopAutomation XModule</b> - Visual Desktop Automation
+              <b>{t('settings.xmodules.desktopAuto')}</b>{t('settings.xmodules.desktopAutoDesc')}
             </span>
             <a href={getXDesktop().infoLink()} target="_blank">
-              More Info
+              {t('settings.common.moreInfo')}
             </a>
             <Button type="primary" onClick={() => this.refreshModuleStatus(getXDesktop())}>
-              Test it
+              {t('settings.xmodules.testIt')}
             </Button>
             <Button
               style={{ marginLeft: '8px' }}
               loading={this.state.shotTesting}
               onClick={this.testDesktopScreenshot}
-              title="Takes one real screen capture and shows it, so you can see what the vision commands actually see"
+              title={t('settings.xmodules.shotTestTitle')}
             >
-              Test screenshot
+              {t('settings.xmodules.testScreenshot')}
             </Button>
           </div>
 
@@ -472,22 +468,21 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
           {this.state.shotTest ? (
             <div
               className="check-result"
-              style={{
-                marginTop: '8px',
-                color: this.state.shotTest.ok ? '#389e0d' : '#cf1322'
-              }}
+              style={{ marginTop: '8px' }}
             >
-              <b>{this.state.shotTest.title}</b>
+              <div className={this.state.shotTest.ok ? 'settings-ok' : 'settings-err'} style={{ fontWeight: 'bold' }}>
+                {this.state.shotTest.title}
+              </div>
               <div style={{ marginTop: '4px' }}>{this.state.shotTest.detail}</div>
               {this.state.shotTest.preview ? (
                 <img
                   src={this.state.shotTest.preview}
-                  alt="desktop capture"
+                  alt={t('settings.xmodules.altCapture')}
+                  className="img-frame"
                   style={{
                     display: 'block',
                     marginTop: '8px',
                     maxWidth: '100%',
-                    border: '1px solid #d9d9d9',
                     borderRadius: '3px'
                   }}
                 />

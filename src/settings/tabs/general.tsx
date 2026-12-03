@@ -6,15 +6,11 @@ import { Checkbox, Form, message, Modal, Select } from 'antd'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { goUivUrl } from '@/common/uiv_link'
 import { getStorageManager, StorageManagerEvent, StorageStrategyType, requestCrossPageForceReload } from '@/services/storage'
 import { State } from '@/reducers/state'
 import { hostConnectDiagnosisOf } from '@/services/xmodules2/native'
-
-const displayConfig = {
-  labelCol: { span: 8 },
-  wrapperCol: { span: 16 }
-}
 
 interface GeneralTabProps {
   config: { [key: string]: any }
@@ -45,17 +41,14 @@ class GeneralTab extends React.Component<GeneralTabProps> {
         // hard-drive mode needs the FileAccess XModule — explain why the
         // selection snaps back to "in browser" instead of silently reverting
         Modal.confirm({
-          title: 'Hard-drive mode not available',
+          title: t('settings.general.hddTitle'),
           content: (
             <div>
               <p style={{ marginBottom: '10px' }}>
-                Storing macros on the hard drive requires the <b>FileAccess XModule</b>, a small
-                helper app installed next to the browser — extensions cannot access the file
-                system on their own.
+                {t('settings.general.hddBody1')}<b>{t('settings.general.hddBody1Bold')}</b>{t('settings.general.hddBody2')}
               </p>
               <p style={{ marginBottom: '10px' }}>
-                It is not installed (or not reachable), so the storage mode stays at
-                &quot;Local Storage (in browser)&quot; for now.
+                {t('settings.general.hddBody3')}
               </p>
               {(() => {
                 // the browser's own reason, classified: "not registered",
@@ -63,13 +56,13 @@ class GeneralTab extends React.Component<GeneralTabProps> {
                 // different fix, and a bare message read as "not installed"
                 const diag = hostConnectDiagnosisOf(e)
                 return diag
-                  ? <div style={{ marginBottom: 0 }}><b>{diag.title}</b><div style={{ whiteSpace: 'pre-wrap', color: '#555', marginTop: 4 }}>{diag.detail}</div></div>
-                  : <p style={{ marginBottom: 0, color: '#888' }}>({e.message})</p>
+                  ? <div style={{ marginBottom: 0 }}><b>{diag.title}</b><div className="settings-muted" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{diag.detail}</div></div>
+                  : <p className="settings-muted" style={{ marginBottom: 0 }}>({e.message})</p>
               })()}
             </div>
           ),
-          okText: 'Show Desktop Automation settings',
-          cancelText: 'Close',
+          okText: t('settings.general.hddOk'),
+          cancelText: t('common.cancel'),
           onOk: () => {
             window.location.hash = 'desktop-automation'
           }
@@ -82,15 +75,15 @@ class GeneralTab extends React.Component<GeneralTabProps> {
     const onConfigChange = this.onConfigChange
 
     return (
-      <Form>
-        <Form.Item label="Ui.Vision Side Panel" {...displayConfig}>
+      <Form layout="vertical">
+        <Form.Item label={t('settings.general.sidePanel')}>
           <Checkbox
             onChange={(e: any) => {
               onConfigChange('showSidePanel', e.target.checked)
             }}
             checked={config.showSidePanel}
           >
-            Open Side Panel by default
+            {t('settings.general.openByDefault')}
           </Checkbox>
           {/* the "Side Panel is on the left" checkbox is gone: since v10.0.76
               the viewport origin is MEASURED from trusted mouse events, which
@@ -101,10 +94,9 @@ class GeneralTab extends React.Component<GeneralTabProps> {
         <Form.Item
           label={
             <a target="_blank" href="https://go.ui.vision/?help=storage_mode">
-              Storage Mode
+              {t('settings.general.storageMode')}
             </a>
           }
-          {...displayConfig}
         >
           <Select
             style={{ width: '220px' }}
@@ -112,10 +104,10 @@ class GeneralTab extends React.Component<GeneralTabProps> {
             onChange={this.onTryToChangeStorageMode}
           >
             <Select.Option value={StorageStrategyType.Browser}>
-              Local Storage (in browser)
+              {t('settings.general.storageBrowser')}
             </Select.Option>
             <Select.Option value={StorageStrategyType.XFile}>
-              File system (on hard drive)
+              {t('settings.general.storageXFile')}
             </Select.Option>
           </Select>
           {getStorageManager().isXFileMode() ? (
@@ -127,14 +119,14 @@ class GeneralTab extends React.Component<GeneralTabProps> {
                 // side panel / IDE window, where the file tree actually lives
                 getStorageManager().emit(StorageManagerEvent.ForceReload)
                 requestCrossPageForceReload()
-                message.info('reloaded from hard drive')
+                message.info(t('files.reloaded'))
               }}
             >
-              Reload files
+              {t('settings.general.reloadFiles')}
             </a>
           ) : null}
         </Form.Item>
-        <Form.Item label="Ui.Vision Color Theme" {...displayConfig}>
+        <Form.Item label={t('settings.general.colorTheme')}>
           <Checkbox
             onChange={(e: any) => {
               const useDarkTheme = e.target.checked
@@ -144,7 +136,7 @@ class GeneralTab extends React.Component<GeneralTabProps> {
             checked={config.useDarkTheme}
             style={{ marginBottom: 0 }}
           >
-            Use Dark Mode (
+            {t('settings.general.useDark')}
             <a
               onClick={(e) => {
                 e.preventDefault()
@@ -152,7 +144,7 @@ class GeneralTab extends React.Component<GeneralTabProps> {
                 window.open(goUivUrl('https://go.ui.vision/?help=darkmode'))
               }}
             >
-              Beta - report issues here
+              {t('settings.general.darkBetaLink')}
             </a>
             )
           </Checkbox>

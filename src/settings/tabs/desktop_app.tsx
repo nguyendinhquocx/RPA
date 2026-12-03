@@ -14,6 +14,7 @@ import { getXFile } from '@/services/xmodules/xfile'
 import { DesktopAppLog, DesktopAppStatus, connectDesktopApp, desktopAppPort, getDesktopAppClient } from '@/services/desktop_app'
 import { getXModule2API } from '@/services/xmodules2/native'
 import HardDriveHint from './hard_drive_hint'
+import { t } from '@/i18n'
 import { isMac } from '@/common/ts_utils'
 import { pullSharedSettings, SyncResult } from '@/services/shared_settings'
 import { probeXModules2 } from '@/services/xmodules2/routing'
@@ -106,7 +107,7 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
   // for a while — a cold start takes several seconds.
   connect = (attempt = 0) => {
     const total = 12 // x 2s
-    this.setState({ connecting: true, connectMsg: attempt ? { ok: false, text: `Starting the desktop app… (${attempt * 2}s)` } : null })
+    this.setState({ connecting: true, connectMsg: attempt ? { ok: false, text: t('settings.desktopApp.startingSecs', { secs: attempt * 2 }) } : null })
     connectDesktopApp(this.port(), '').then((r) => {
       if (r.ok) {
         this.setState({ connecting: false, connectMsg: r })
@@ -122,21 +123,21 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
       if (attempt < total) {
         return new Promise(resolve => setTimeout(resolve, 2000)).then(() => this.connect(attempt + 1))
       }
-      this.setState({ connecting: false, connectMsg: { ok: false, text: `The desktop app was started but did not answer on port ${this.port()} within ${total * 2}s. Look at the app window (its Logs tab) — the port may be taken by another program.` } })
+      this.setState({ connecting: false, connectMsg: { ok: false, text: t('settings.desktopApp.noAnswer', { port: this.port(), secs: total * 2 }) } })
     })
   }
 
   // Start the app through the native host (launch_app). Resolves true when
   // the host accepted; sets a clear message when this install has no app.
   launchApp = (): Promise<boolean> => {
-    this.setState({ connectMsg: { ok: false, text: 'Starting the desktop app…' } })
+    this.setState({ connectMsg: { ok: false, text: t('settings.desktopApp.starting') } })
     return getXModule2API().invoke('launch_app', {}).then(() => true).catch((e: any) => {
       const msg = String(e && e.message || e)
       const text = /not_available/.test(msg)
-        ? 'This Desktop Automation install does not include the desktop app yet (plain XModule host). Update Desktop Automation to a version that ships the app (Settings > Desktop Automation > Setup (XModules2) > Check for updates).'
+        ? t('settings.desktopApp.appNotIncluded')
         : /Unknown method|unknown method/i.test(msg)
-          ? 'The installed Desktop Automation host is too old to start the app — update it (Settings > Desktop Automation > Setup (XModules2)).'
-          : `Could not start the desktop app: ${msg}`
+          ? t('settings.desktopApp.hostTooOld')
+          : t('settings.desktopApp.couldNotStart', { msg })
       this.setState({ connecting: false, connectMsg: { ok: false, text } })
       return false
     })
@@ -155,8 +156,8 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
       throw e
     }).then((r) => {
       this.setState({ testRunning: false })
-      if (r.ok) message.success('The desktop app ran the test macro', 3)
-      else message.error(`Test run failed: ${r.error}`, 10)
+      if (r.ok) message.success(t('settings.desktopApp.testOk'), 3)
+      else message.error(t('settings.desktopApp.testFailed', { error: r.error }), 10)
     }).catch((e) => {
       if (e.message === '__retry__') return
       this.setState({ testRunning: false })
@@ -170,20 +171,20 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
     if (!client.connected || !status) {
       return (
         <div style={{ marginTop: 8 }}>
-          {connectMsg && !connectMsg.ok && <div style={{ color: '#cf1322' }}>{connectMsg.text}</div>}
-          {!connectMsg && !connecting && <div style={{ color: '#6b7280' }}>Not connected.</div>}
+          {connectMsg && !connectMsg.ok && <div className="settings-err">{connectMsg.text}</div>}
+          {!connectMsg && !connecting && <div className="settings-muted">{t('settings.desktopApp.notConnected')}</div>}
         </div>
       )
     }
     const p = status.permissions || {}
-    const permText = (v: boolean | undefined) => v === undefined ? 'n/a' : v ? 'granted' : 'NOT granted'
+    const permText = (v: boolean | undefined) => v === undefined ? t('settings.desktopApp.permNa') : v ? t('settings.desktopApp.permGranted') : t('settings.desktopApp.permNotGranted')
     return (
       <div style={{ marginTop: 8, lineHeight: '22px' }}>
-        <div style={{ color: '#166534' }}>Connected: desktop app v{status.appVersion}, native host {status.hostVersion} (port {client.port})</div>
-        <div>Run: {status.running ? <b>running "{status.runName}" ({Math.round(status.runtimeS)}s)</b> : `idle${status.lastResult ? ` — last run ${status.lastResult}` : ''}`}</div>
-        <div>MCP bridge (app side): {status.mcp.status}{status.mcp.tool ? ` — ${status.mcp.tool}` : ''}</div>
-        {isMac() && <div>macOS permissions: Accessibility {permText(p.accessibility)}, Screen Recording {permText(p.screenRecording)}</div>}
-        <div style={{ color: '#6b7280' }}>Data folder: {status.dataDir}</div>
+        <div className="settings-ok">{t('settings.desktopApp.connectedLine', { app: status.appVersion, host: status.hostVersion, port: client.port })}</div>
+        <div>{t('settings.desktopApp.runPrefix')}{status.running ? <b>{t('settings.desktopApp.runRunning', { name: status.runName, secs: Math.round(status.runtimeS) })}</b> : (status.lastResult ? t('settings.desktopApp.runIdleLast', { result: status.lastResult }) : t('settings.desktopApp.runIdle'))}</div>
+        <div>{t('settings.desktopApp.mcpLine', { status: status.mcp.status + (status.mcp.tool ? ` — ${status.mcp.tool}` : '') })}</div>
+        {isMac() && <div>{t('settings.desktopApp.macPerms', { accessibility: permText(p.accessibility), screenRecording: permText(p.screenRecording) })}</div>}
+        <div className="settings-muted">{t('settings.desktopApp.dataFolder', { dir: status.dataDir })}</div>
       </div>
     )
   }
@@ -195,28 +196,25 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
     return (
       <div className="desktop-app-pane">
         <p style={{ maxWidth: 720 }}>
-          Ui.Vision for Desktop is the small helper app that comes with the Desktop Automation module. It runs JavaScript macros against the desktop
-          (real mouse, keyboard, screen search, OCR) with no browser tab involved — at native speed, driven by
-          this extension or by an AI agent over the MCP bridge. It uses the same <code>uiv</code> API as JS macros
-          here (desktop tier only). Optional: nothing changes for web automation if it is off.
+          {t('settings.desktopApp.introA')}<code>{t('settings.desktopApp.apiName')}</code>{t('settings.desktopApp.introB')}
         </p>
 
-        <div style={{ maxWidth: 720, marginTop: 12, padding: '10px 12px', background: '#f6f8fa', borderRadius: 6 }}>
-          <b>Shared settings files.</b> The app and this extension read the same two files in the Desktop Automation home folder:
-          <code>settings.json</code> (storage mode, macro folder, OCR engine, AI provider, MCP bridge, failsafe, animations) and
-          <code>keys.json</code> (API keys — keep it private; it ships with <code>ui-vision-ai-free</code> = the free tier).
-          Edit them by hand if you like: the newer side wins, unknown keys are kept, invalid JSON is left untouched.
+        <div className="da-note-card" style={{ maxWidth: 720, marginTop: 12, padding: '10px 12px' }}>
+          <b>{t('settings.desktopApp.sharedTitle')}</b>{t('settings.desktopApp.sharedA')}
+          <code>{t('settings.desktopApp.techSettingsJson')}</code>{t('settings.desktopApp.sharedB')}
+          <code>{t('settings.desktopApp.techKeysJson')}</code>{t('settings.desktopApp.sharedC')}
+          <code>{t('settings.desktopApp.techFreeKey')}</code>{t('settings.desktopApp.sharedD')}
           <div style={{ marginTop: 6, fontFamily: 'monospace', fontSize: 12 }}>
-            {this.state.sync && this.state.sync.paths ? this.state.sync.paths.homeDir : (this.state.xfileRootDir || '(home folder not set yet — Settings > Setup (XModules2))')}
+            {this.state.sync && this.state.sync.paths ? this.state.sync.paths.homeDir : (this.state.xfileRootDir || t('settings.desktopApp.homeNotSet'))}
           </div>
           <div className="row" style={{ marginTop: 6, alignItems: 'center' }}>
-            <Button size="small" loading={this.state.syncing} onClick={this.syncSharedFiles}>Sync now</Button>
-            <span style={{ marginLeft: 8, fontSize: 12, color: '#555' }}>
+            <Button size="small" loading={this.state.syncing} onClick={this.syncSharedFiles}>{t('settings.desktopApp.syncNow')}</Button>
+            <span className="settings-muted" style={{ marginLeft: 8, fontSize: 12 }}>
               {this.state.sync ? (
                 this.state.sync.errors.length ? this.state.sync.errors.join('; ')
-                  : this.state.sync.direction === 'none' ? 'In sync.'
-                    : this.state.sync.direction === 'seeded' ? 'Files created from the current settings.'
-                      : (this.state.sync.direction === 'pulled' ? 'Applied from the files: ' : 'Written: ') + this.state.sync.changed.join(', ')
+                  : this.state.sync.direction === 'none' ? t('settings.desktopApp.inSync')
+                    : this.state.sync.direction === 'seeded' ? t('settings.desktopApp.seeded')
+                      : (this.state.sync.direction === 'pulled' ? t('settings.desktopApp.pulled') : t('settings.desktopApp.written')) + this.state.sync.changed.join(', ')
               ) : ''}
             </span>
           </div>
@@ -225,37 +223,36 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
 
         <div className="row" style={{ marginTop: 12 }}>
           <Button onClick={() => this.connect(0)} loading={connecting} disabled={connecting}>
-            {connected ? 'Reconnect' : 'Connect'}
+            {connected ? t('settings.desktopApp.reconnect') : t('settings.desktopApp.connect')}
           </Button>
           <Button style={{ marginLeft: 8 }} disabled={connecting} onClick={() => { this.launchApp().then((ok) => { if (ok) setTimeout(() => this.connect(1), 2000) }) }}>
-            Start the desktop app
+            {t('settings.desktopApp.startApp')}
           </Button>
-          <span style={{ marginLeft: 12, color: '#6b7280' }}>Local port {this.port()} — the MCP bridge port + 1 (Settings &gt; AI).</span>
+          <span className="settings-muted" style={{ marginLeft: 12 }}>{t('settings.desktopApp.localPort', { port: this.port() })}</span>
         </div>
         {this.renderStatus()}
 
-        <h3 style={{ marginTop: 28 }}>Macro folder</h3>
-        <HardDriveHint config={config} updateConfig={updateConfig} reason="The desktop app can only see macros that are FILES, so with hard-drive mode both programs share the same macro folder." />
+        <h3 style={{ marginTop: 28 }}>{t('settings.desktopApp.macroFolder')}</h3>
+        <HardDriveHint config={config} updateConfig={updateConfig} reason={t('settings.desktopApp.hddReason')} />
         <div className="row">
-          <span>{xfileRootDir ? this.homeMacroDir() : 'not set yet'}</span>
+          <span>{xfileRootDir ? this.homeMacroDir() : t('settings.desktopApp.notSet')}</span>
         </div>
-        <div style={{ color: '#6b7280', marginTop: 4, maxWidth: 720 }}>
-          The <i>macros</i> subfolder of the Desktop Automation home folder: hard-drive storage keeps its .js macros there, so
-          the app and this extension see the same files — no sync. To use another folder, change the home folder in{' '}
-          <a href="#desktop-automation">Setup (XModules2)</a>.
+        <div className="settings-muted" style={{ marginTop: 4, maxWidth: 720 }}>
+          {t('settings.desktopApp.macrosSubA')}<i>{t('settings.desktopApp.macrosSubEm')}</i>{t('settings.desktopApp.macrosSubB')}
+          <a href="#desktop-automation">{t('settings.desktopApp.macrosSubLink')}</a>{t('settings.desktopApp.macrosSubEnd')}
         </div>
         {/* Nothing is pushed to the app any more (2026-09-09): failsafe corner,
             animations, AI provider, MCP bridge and the macro folder all come
             from the shared settings.json / keys.json that both sides read. */}
 
-        <h3 style={{ marginTop: 28 }}>Test</h3>
+        <h3 style={{ marginTop: 28 }}>{t('settings.desktopApp.testTitle')}</h3>
         <div className="row">
-          <Button onClick={() => this.runTest(0)} loading={testRunning} disabled={!connected || (status ? status.running : false)}>Run test macro in the app</Button>
-          <Button style={{ marginLeft: 8 }} danger disabled={!connected || !(status && status.running)} onClick={() => getDesktopAppClient().stop()}>Stop</Button>
-          <span style={{ marginLeft: 12, color: '#6b7280' }}>A short desktop-only macro: one screen search and a mouse move, logged live below.</span>
+          <Button onClick={() => this.runTest(0)} loading={testRunning} disabled={!connected || (status ? status.running : false)}>{t('settings.desktopApp.runTest')}</Button>
+          <Button style={{ marginLeft: 8 }} danger disabled={!connected || !(status && status.running)} onClick={() => getDesktopAppClient().stop()}>{t('settings.desktopApp.stop')}</Button>
+          <span className="settings-muted" style={{ marginLeft: 12 }}>{t('settings.desktopApp.testHint')}</span>
         </div>
         {logs.length > 0 && (
-          <pre style={{ marginTop: 8, maxHeight: 220, overflow: 'auto', background: '#f4f6f9', padding: 8, fontSize: 12 }}>
+          <pre className="da-test-log" style={{ marginTop: 8, maxHeight: 220, overflow: 'auto', padding: 8, fontSize: 12 }}>
             {logs.map(l => `${l.time} [${l.kind}] ${l.text}`).join('\n')}
           </pre>
         )}

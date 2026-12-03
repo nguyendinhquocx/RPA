@@ -6,6 +6,7 @@ import { Button, Checkbox, Input, message } from 'antd'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
+import { t } from '@/i18n'
 import { restoreBackup } from '@/services/backup/restore'
 import { getStorageManager, StorageManagerEvent, requestCrossPageForceReload } from '@/services/storage'
 import { State } from '@/reducers/state'
@@ -42,7 +43,7 @@ class BackupTab extends React.Component<BackupTabProps, BackupTabState> {
       })
       .catch((e: Error) => {
         console.error('could not load the macro list for backup', e)
-        message.error('Could not read the macro list: ' + (e && e.message ? e.message : String(e)), 6)
+        message.error(t('settings.backup.readListFailed', { error: e && e.message ? e.message : String(e) }), 6)
       })
   }
 
@@ -59,17 +60,22 @@ class BackupTab extends React.Component<BackupTabProps, BackupTabState> {
     Promise.resolve(this.props.runBackup())
       .then((count: any) => {
         const parts = count
-          ? [`${count.macro} macros`, `${count.csv} csvs`, `${count.screenshot} screenshots`, `${count.vision} vision images`]
+          ? [
+            t('settings.backup.partMacros', { count: count.macro }),
+            t('settings.backup.partCsv', { count: count.csv }),
+            t('settings.backup.partShots', { count: count.screenshot }),
+            t('settings.backup.partVision', { count: count.vision })
+          ]
           : []
         message.success(
           parts.length
-            ? `Backup created: uivision_backup.zip (${parts.join(', ')}) — check your downloads`
-            : 'Backup created: uivision_backup.zip — check your downloads',
+            ? t('files.backupCreated', { parts: parts.join(', ') })
+            : t('files.backupCreatedPlain'),
           6
         )
       })
       .catch((e: Error) => {
-        message.error('Backup failed: ' + (e && e.message ? e.message : String(e)), 6)
+        message.error(t('files.backupFailed', { error: e && e.message ? e.message : String(e) }), 6)
         console.error(e)
       })
       .then(() => {
@@ -83,15 +89,9 @@ class BackupTab extends React.Component<BackupTabProps, BackupTabState> {
 
     return (
       <div className="backup-pane">
-        <h4>Automatic Backup</h4>
+        <h4>{t('settings.backup.title')}</h4>
         <p>
-          The automatic backup reminder helps to you to regularly export
-          macros and other data as ZIP archive. As browser extension
-          Ui.Vision must store its data <em>inside the browser extension</em>.
-          This means that when you uninstall the extension, the data is
-          removed, too. Therefore it is good to have backups! Note that if the
-          hard drive storage mode of the File Access XModule is active, then
-          the backup archive contains these files.
+          {t('settings.backup.intro')}<em>{t('settings.backup.introEm')}</em>{t('settings.backup.intro2')}
         </p>
         <div className="row">
           <Checkbox
@@ -100,7 +100,7 @@ class BackupTab extends React.Component<BackupTabProps, BackupTabState> {
             }
             checked={config.enableAutoBackup}
           >
-            Show backup reminder every
+            {t('settings.backup.remindEvery')}
           </Checkbox>
           <Input
             type="number"
@@ -110,10 +110,10 @@ class BackupTab extends React.Component<BackupTabProps, BackupTabState> {
             onChange={(e) => onConfigChange('autoBackupInterval', e.target.value)}
             style={{ width: '60px', margin: '0 8px' }}
           />
-          <span>days</span>
+          <span>{t('settings.backup.days')}</span>
         </div>
         <div className="row">
-          <p>Backup includes <span style={{ fontWeight: 'bold' }}>macros, images, and CSV files</span>.</p>
+          <p>{t('settings.backup.includesA')}<span style={{ fontWeight: 'bold' }}>{t('settings.backup.includesBold')}</span>{t('settings.backup.includesB')}</p>
         </div>
         <div className="row">
           <Button
@@ -122,9 +122,9 @@ class BackupTab extends React.Component<BackupTabProps, BackupTabState> {
             disabled={!this.state.macrosLoaded}
             onClick={this.onRunBackup}
           >
-            Run Backup Now
+            {t('settings.backup.runNow')}
           </Button>
-          <span> Create a backup ZIP file now.</span>
+          <span> {t('settings.backup.runNowHint')}</span>
         </div>
         <div style={{ paddingTop: '30px' }} className="row">
           <Button
@@ -136,13 +136,12 @@ class BackupTab extends React.Component<BackupTabProps, BackupTabState> {
               }
             }}
           >
-            Restore Data from Backup
+            {t('settings.backup.restoreBtn')}
           </Button>
           <span>
-            {' '}
-            Select a backup ZIP file to import it (
+            {t('settings.backup.restoreHint')}
             <a href="https://go.ui.vision/?help=bkup_import" target="_blank">
-              more info
+              {t('settings.common.moreInfo')}
             </a>
             ).{' '}
           </span>
@@ -172,21 +171,21 @@ class BackupTab extends React.Component<BackupTabProps, BackupTabState> {
                   // side panel / IDE window to reload their file trees too
                   getStorageManager().emit(StorageManagerEvent.ForceReload)
                   requestCrossPageForceReload()
-                  message.success('Backup restored')
+                  message.success(t('settings.backup.restored'))
 
                   this.props.addLog(
                     'info',
                     [
-                      'Backup restored:',
-                      `${result.count.macro} macros`,
-                      `${result.count.csv} csvs`,
-                      `${result.count.screenshot} screenshots`,
-                      `${result.count.vision} vision images`
+                      t('settings.backup.restored'),
+                      t('settings.backup.partMacros', { count: result.count.macro }),
+                      t('settings.backup.partCsv', { count: result.count.csv }),
+                      t('settings.backup.partShots', { count: result.count.screenshot }),
+                      t('settings.backup.partVision', { count: result.count.vision })
                     ].join('\n')
                   )
                 },
                 (e: Error) => {
-                  message.error('Failed to restore: ' + e.message)
+                  message.error(t('settings.backup.restoreFailed', { error: e.message }))
                   console.error(e)
                 }
               )
