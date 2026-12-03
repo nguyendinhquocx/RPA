@@ -2229,7 +2229,13 @@ export class MacroAgentTools {
     let result: { ok: boolean; error: string | null; errorLine: number | null }
     try {
       // label = "inline script" for run_macro {script}; the editor macro otherwise
-      result = await runScript(script, { name: label || this.getMacroName(), stickyTab: true })
+      // Presentation identity is opt-in and separate from executionMacroId —
+      // inline scripts never inherit the editor's currently selected macro.
+      const currentEditing: any = store.getState().editor.editing
+      const statusMacroId = !label && currentEditing.script === script
+        ? currentEditing.meta && currentEditing.meta.src && currentEditing.meta.src.id
+        : null
+      result = await runScript(script, { name: label || this.getMacroName(), stickyTab: true, statusMacroId })
     } catch (e: any) {
       result = { ok: false, error: (e && e.message) || String(e), errorLine: null }
     } finally {

@@ -386,7 +386,10 @@ class Sidepanel extends React.Component {
     // reads as "Lỗi", and never from log text: a macro named or logging
     // "stopped" must not flip the label
     const lastRun = this.state.lastRun
-    if (lastRun) {
+    const selectedMacroId = (this.props.editing && this.props.editing.meta && this.props.editing.meta.src && this.props.editing.meta.src.id) || null
+    // Unknown/unassociated runs (e.g. an inline MCP script) and outcomes for
+    // another macro must never be painted onto the currently selected macro.
+    if (lastRun && lastRun.macroId && lastRun.macroId === selectedMacroId) {
       if (lastRun.kind === 'stopped') return t('status.stopped')
       if (lastRun.kind === 'success') return t('status.done')
       if (lastRun.kind === 'error') return t('status.error')
@@ -633,12 +636,14 @@ class Sidepanel extends React.Component {
     })
 
     // structured outcome for script runs: the done event carries the real
-    // verdict (ok / error / 'Script stopped') — no log-text guessing
-    this.unsubscribeScriptDone = onScriptEvent('done', ({ ok, error }) => {
+    // verdict (ok / error / 'Script stopped') plus the launch surface's
+    // optional statusMacroId. Inline runs carry null and are deliberately not
+    // attributed to whichever macro happens to be selected in the editor.
+    this.unsubscribeScriptDone = onScriptEvent('done', ({ ok, error, statusMacroId }) => {
       this.setState({
         lastRun: {
           kind: ok ? 'success' : (error === 'Script stopped' ? 'stopped' : 'error'),
-          macroId: this._activeRunMacroId || null
+          macroId: statusMacroId || null
         }
       })
     })

@@ -156,7 +156,7 @@ class Files extends React.Component {
               this.props.addLog('status', `Loop round ${round} of ${to}`)
             }
 
-            return runScript(script).then(({ ok }) => {
+            return runScript(script, { statusMacroId: id }).then(({ ok }) => {
               if (ok && round < to)  return runRound(round + 1)
             })
           }

@@ -90,7 +90,10 @@ class Controls extends React.Component {
       console.error('JS script start failure', e)
     }
     try {
-      runScript(this.props.editing.script).catch(reportStartFailure)
+      const src = this.props.editing.meta && this.props.editing.meta.src
+      // Status-only identity; unlike runScript's macroId option, this does not
+      // alter command persistence or skipSave behavior.
+      runScript(this.props.editing.script, { statusMacroId: src && src.id }).catch(reportStartFailure)
     } catch (e) {
       reportStartFailure(e)
     }

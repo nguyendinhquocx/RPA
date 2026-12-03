@@ -675,7 +675,11 @@ class ScriptView extends React.Component {
       console.error('JS script start failure', e)
     }
     try {
-      runScript(code, opts).catch(reportStartFailure)
+      const src = this.getSrc()
+      // Only bind this editor run when it is backed by the selected saved
+      // script. A table macro's JS playground has no macro identity.
+      const statusMacroId = this.isReduxBacked() && src ? src.id : null
+      runScript(code, { ...(opts || {}), statusMacroId }).catch(reportStartFailure)
     } catch (e) {
       reportStartFailure(e)
     }

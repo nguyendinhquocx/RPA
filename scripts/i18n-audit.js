@@ -84,20 +84,11 @@ const TOAST_CALLEES = new Set(['success', 'error', 'info', 'warning', 'warn'])
 const NATIVE_DIALOG_CALLEES = new Set(['prompt', 'confirm', 'alert'])
 
 const HAS_TEXT = /[\p{L}]{2,}/u
-// Config tokens (view ids etc.) are not chrome: snake_case single tokens.
-// The exemption applies ONLY to strings that feed logic (class names,
-// config values, persisted keys). Rendered chrome (JSX text nodes, visible
-// UI attributes) is scanned even in snake_case — placeholder_case_text on
-// screen is untranslated UI, not a config id.
-const CONFIG_TOKEN = /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/
-const VISIBLE_KINDS = new Set(['jsx-text', 'jsx-attr'])
 
-function hasChromeText (s, kind) {
+function hasChromeText (s) {
   const trimmed = s.trim()
   if (!trimmed || trimmed.length < 2) return false
-  if (!HAS_TEXT.test(trimmed)) return false
-  if (CONFIG_TOKEN.test(trimmed) && !VISIBLE_KINDS.has(kind)) return false
-  return true
+  return HAS_TEXT.test(trimmed)
 }
 
 function quoted (s) {
@@ -118,11 +109,18 @@ function parse (code, file) {
 function insideJsxExpression (path) {
   // A literal renders as chrome when the shortest route up to its
   // JSXExpressionContainer passes only pass-through nodes (ternary branches,
-  // || fallbacks, parens). Reaching any other node first (a call argument
-  // like cn('cls'), a === comparison, a style/config object, an array of
-  // config values) means the string feeds logic, not the DOM.
+  // || fallbacks, parens). For JSX attributes, only known user-visible
+  // attributes count — className/style/value and config props are not copy.
+  // Reaching any other node first (a call argument like cn('cls'), a ===
+  // comparison, a style/config object, an array of config values) means the
+  // string feeds logic, not the DOM.
   for (let p = path.parentPath; p; p = p.parentPath) {
-    if (p.isJSXExpressionContainer()) return true
+    if (p.isJSXExpressionContainer()) {
+      const owner = p.parentPath
+      if (!owner || !owner.isJSXAttribute()) return true
+      const name = owner.node.name && (owner.node.name.name || owner.node.name.namespaceName)
+      return !!name && UI_ATTRS.has(name) && !SKIP_ATTRS.has(name)
+    }
     if (
       p.isConditionalExpression() ||
       p.isLogicalExpression() ||
@@ -167,7 +165,7 @@ function scanSource (code, relFile) {
   const findings = []
 
   const add = (node, kind, text) => {
-    if (!hasChromeText(text, kind)) return
+    if (!hasChromeText(text)) return
     findings.push({
       file: relFile,
       line: node.loc ? node.loc.start.line : 0,
@@ -267,9 +265,11 @@ function extractUsedKeys (code, relFile) {
         unsupportedVars: false
       }
       if (varsNode) {
-        if (varsNode.type !== 'ObjectExpression' || varsNode.properties.some((p) => p.type !== 'ObjectProperty')) {
-          // an interpolated vars object the audit cannot statically verify
-          // (an identifier, a spread, a computed call) — must FAIL, not skip
+        if (varsNode.type !== 'ObjectExpression' || varsNode.properties.some((p) =>
+          p.type !== 'ObjectProperty' || p.computed || !p.key || !['Identifier', 'StringLiteral', 'NumericLiteral'].includes(p.key.type)
+        )) {
+          // vars the audit cannot statically verify (an identifier, spread,
+          // computed key such as {[key]: value}, etc.) must FAIL, not skip
           use.unsupportedVars = true
         } else {
           for (const prop of varsNode.properties) {
@@ -468,14 +468,24 @@ const x = t(k)`, 'fixture.js')
   expect('non-literal vars must be recorded', uses8.length === 1 && uses8[0].unsupportedVars === true)
   const e8 = checkDict(fixtureDict, uses8)
   expect('non-literal vars must fail', e8.length === 1 && /unsupported interpolation/.test(e8[0]))
+  const uses8b = extractUsedKeys(`const x = t('greeting', {[key]: value})`, 'fixture.js')
+  expect('computed vars key must be recorded as unsupported', uses8b.length === 1 && uses8b[0].unsupportedVars === true)
+  const e8b = checkDict(fixtureDict, uses8b)
+  expect('computed vars key must fail', e8b.length === 1 && /unsupported interpolation/.test(e8b[0]))
 
-  // 9. A rendered snake_case literal is untranslated UI — MUST be caught,
-  //    while the same snake_case shape feeding logic (toast/config) stays
-  //    exempt as a config token.
+  // 9. Rendered snake_case is still user-visible chrome in JSX text,
+  //    expression branches, UI attributes, and toast content — MUST be
+  //    caught. A class token passed to cn() feeds styling, not visible text.
   const f9 = scanSource('<div>no_match_found</div>', 'fixture.jsx')
   expect('rendered snake_case text must be flagged', f9.some((f) => f.kind === 'jsx-text' && f.text === 'no_match_found'))
-  const f9b = scanSource(`message.success('log_filter_applied')`, 'fixture.js')
-  expect('snake_case config token outside rendered chrome must pass', !f9b.some((f) => f.text === 'log_filter_applied'))
+  const f9b = scanSource(`<div title={ready ? 'already_running' : ''}/>`, 'fixture.jsx')
+  expect('rendered snake_case JSX expression must be flagged', f9b.some((f) => f.kind === 'jsx-expr-string' && f.text === 'already_running'))
+  const f9c = scanSource(`<button aria-label={'open_log'}/>`, 'fixture.jsx')
+  expect('rendered snake_case attribute expression must be flagged', f9c.some((f) => f.kind === 'jsx-expr-string' && f.text === 'open_log'))
+  const f9d = scanSource(`message.success('folder_created')`, 'fixture.js')
+  expect('snake_case toast must be flagged', f9d.some((f) => f.kind === 'toast' && f.text === 'folder_created'))
+  const f9e = scanSource(`<div className={ready ? 'record_button_active' : 'record_button'}/>`, 'fixture.jsx')
+  expect('rendered className tokens must not be flagged as chrome', !f9e.some((f) => f.text.includes('record_button')))
 
   // 10. A concatenated toast MUST be caught ('Saved ' + n).
   const f10 = scanSource(`message.success('Created folder ' + name)`, 'fixture.js')
