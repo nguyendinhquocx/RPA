@@ -1369,10 +1369,6 @@ let running = false
 let scriptReturnValue = null
 let activeAppCall = null
 let executionMacroId = null
-// Side-panel status association only. Keep separate from executionMacroId:
-// that flag changes command persistence/skipSave behavior and must not be set
-// merely to label a UI outcome.
-let statusMacroId = null
 let stopRequested = false
 let firstCommandDone = false
 // uiv.exit(reason): the reason string (may be ''), or null when no exit was
@@ -8271,9 +8267,13 @@ export async function runScript (code, opts = {}) {
   startExecutionLocality('script')
   scriptReturnValue = null
   executionMacroId = opts.macroId || null
-  // statusMacroId is an optional UI identity supplied only by a launch surface
-  // that knows which saved macro it started. Inline scripts remain unbound.
-  statusMacroId = opts.statusMacroId || null
+  // Presentation-only UI identity for the side panel status bar, captured as
+  // a LOCAL const on purpose: this run releases the `running` flag BEFORE its
+  // final events emit (the epilogue below awaits cleanup first), so run B can
+  // start in that window — a module variable here would let B overwrite the
+  // identity A reports in its own done event. Unlike opts.macroId
+  // (executionMacroId), this never touches persistence or skipSave behavior.
+  const runStatusMacroId = opts.statusMacroId || null
   stopRequested = false
   firstCommandDone = false
   paused = false
@@ -8699,8 +8699,7 @@ export async function runScript (code, opts = {}) {
 
   emit('status', 'stopped')
   reportUsage('macro', ok ? 'script.ok' : error === 'Script stopped' ? 'script.stopped' : 'script.failed')
-  emit('done', { ok, error, errorLine, statusMacroId })
-  statusMacroId = null
+  emit('done', { ok, error, errorLine, statusMacroId: runStatusMacroId })
   executionMacroId = null
   return { ok, error, errorLine, value: ok ? scriptReturnValue : null }
 }

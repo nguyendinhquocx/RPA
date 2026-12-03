@@ -394,6 +394,12 @@ class Sidepanel extends React.Component {
       if (lastRun.kind === 'success') return t('status.done')
       if (lastRun.kind === 'error') return t('status.error')
     }
+    // An UNBOUND run finished last (statusMacroId null — inline MCP script):
+    // its verdict must not surface on the selected macro — neither through
+    // lastRun (skipped above) nor through the per-macro badge the runner
+    // updates for the open macro (pre-existing badge behavior, kept; only
+    // the status text is fenced here). Decision A3: badge stays, label fences.
+    if (lastRun && !lastRun.macroId) return t('status.ready')
 
     if (tone === 'error') return t('status.error')
     if (tone === 'success') return t('status.done')
@@ -415,6 +421,20 @@ class Sidepanel extends React.Component {
       case 'wait': return t('status.waitKindPage')
       default: return type
     }
+  }
+
+  // the classic player ends every real run with an "(Runtime …)" line — the
+  // same structured signature the tooltip already uses — written by the END
+  // handler AFTER setPlayerState lands this run's stopReason. A match within
+  // this run's log window proves the end data (verdict included) is current.
+  classicRunEndedLogLine = () => {
+    const logs = this.props.logs_ || []
+    const from = this._classicEndLogCount || 0
+    for (let i = logs.length - 1; i >= from; i--) {
+      const l = logs[i]
+      if (l && (l.type === 'info' || l.type === 'error') && /\(Runtime [^)]*\)\s*$/.test(l.text || '')) return true
+    }
+    return false
   }
 
   getWaitRow = ({ scriptWait }) => {
@@ -621,8 +641,20 @@ class Sidepanel extends React.Component {
     // flips once per uiv.* command and is ignored while a script runs).
     // 'paused' and the 'running' after a resume are mid-run states, not new
     // runs — only the stopped<->running edges count.
-    this._scriptRunActive = false
+    // mounted mid-run (panel reopened while a script is live): start ARMED —
+    // a hard false here made the next resume's 'running' event count as a
+    // NEW run (clearing the outcome and re-triggering tab switching)
+    this._scriptRunActive = isScriptRunning()
     this.unsubscribeScriptStatus = onScriptEvent('status', (status) => {
+      // cross-run race: run A releases the `running` flag before its final
+      // events emit, so A's slow 'stopped' can arrive AFTER run B started.
+      // While the module reports a live run, a 'stopped' event cannot be the
+      // live run's transition — keep the run bookkeeping and derive the
+      // display from the live module state instead of trusting the event.
+      if (status === 'stopped' && isScriptRunning()) {
+        this.setState({ scriptStatus: isScriptPaused() ? 'paused' : 'running' })
+        return
+      }
       const patch = { scriptStatus: status }
       if (status === 'running' && !this._scriptRunActive) {
         this._scriptRunActive = true
@@ -640,6 +672,9 @@ class Sidepanel extends React.Component {
     // optional statusMacroId. Inline runs carry null and are deliberately not
     // attributed to whichever macro happens to be selected in the editor.
     this.unsubscribeScriptDone = onScriptEvent('done', ({ ok, error, statusMacroId }) => {
+      // same cross-run race as the status listener: a late done from the
+      // PREVIOUS run must not overwrite the live run's outcome slot
+      if (isScriptRunning()) return
       this.setState({
         lastRun: {
           kind: ok ? 'success' : (error === 'Script stopped' ? 'stopped' : 'error'),
@@ -739,21 +774,47 @@ class Sidepanel extends React.Component {
       this.onAnyRunStarted()
     }
 
-    // replay ended: record the STRUCTURED outcome from the player's own
-    // stopReason (MANUAL stop / COMPLETE / ERROR) for the status label, then
-    // go back to Files on success; on error stay on the Macro tab, where the
+    // replay ended: arm outcome recording (the verdict itself is recorded by
+    // recordClassicOutcomeOnce once THIS run's END data has landed), then go
+    // back to Files on success; on error stay on the Macro tab, where the
     // failed command and the error status are visible
     if (!isScriptRunning() && prevProps.status === C.APP_STATUS.PLAYER && this.props.status !== C.APP_STATUS.PLAYER) {
-      const reason = this.props.player && this.props.player.stopReason
-      const END = Player.C.END_REASON
-      const kind = reason === END.MANUAL ? 'stopped'
-        : reason === END.ERROR ? 'error'
-          : reason === END.COMPLETE ? 'success'
-            : null
-      if (kind) {
-        this.setState({ lastRun: { kind, macroId: this._activeRunMacroId || null } })
-      }
+      this._classicOutcomeArmed = true
+      this._classicOutcomeRecorded = false
+      this._classicEndLogCount = (this.props.logs_ || []).length
       this.onAnyRunEnded()
+    }
+
+    // structured outcome for classic runs, read only AFTER this run's END
+    // data landed. The END handler dispatches stopPlaying (status flip) and
+    // setPlayerState({ stopReason }) as separate dispatches — reading
+    // stopReason at the status edge can see the PREVIOUS run's verdict, and
+    // a rerun ending with the same verdict produces no prop change at all
+    // (nothing resets stopReason at run start). Two idempotent triggers close
+    // both gaps; both record at most once per armed run:
+    //  1. stopReason changed vs prevProps while not playing
+    //  2. this run's "(Runtime …)" end line appeared in the logs — written by
+    //     the END handler AFTER setPlayerState, so stopReason is current there
+    //     even when the two dispatches render separately
+    if (
+      !isScriptRunning() &&
+      this.props.status !== C.APP_STATUS.PLAYER &&
+      this._classicOutcomeArmed &&
+      !this._classicOutcomeRecorded
+    ) {
+      const END = Player.C.END_REASON
+      const reason = this.props.player && this.props.player.stopReason
+      const stopReasonChanged = prevProps.player && prevProps.player.stopReason !== reason
+      if ((stopReasonChanged && reason) || this.classicRunEndedLogLine()) {
+        const kind = reason === END.MANUAL ? 'stopped'
+          : reason === END.ERROR ? 'error'
+            : reason === END.COMPLETE ? 'success'
+              : null
+        if (kind) {
+          this._classicOutcomeRecorded = true
+          this.setState({ lastRun: { kind, macroId: this._activeRunMacroId || null } })
+        }
+      }
     }
 
     if (
