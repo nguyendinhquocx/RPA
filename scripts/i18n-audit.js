@@ -68,7 +68,7 @@ function collectInventory () {
 // ---------------------------------------------------------------------------
 
 // JSX attribute names whose string value is user-visible chrome.
-const UI_ATTRS = new Set(['title', 'placeholder', 'okText', 'cancelText', 'alt', 'aria-label', 'label'])
+const UI_ATTRS = new Set(['title', 'placeholder', 'okText', 'cancelText', 'alt', 'aria-label', 'aria-description', 'label'])
 // JSX attribute names that hold engine/config strings, never chrome.
 const SKIP_ATTRS = new Set(['prompt'])
 // Object property keys whose string value is user-visible chrome
@@ -109,7 +109,8 @@ function parse (code, file) {
 function insideJsxExpression (path) {
   // A literal renders as chrome when the shortest route up to its
   // JSXExpressionContainer passes only pass-through nodes (ternary branches,
-  // || fallbacks, parens). For JSX attributes, only known user-visible
+  // || fallbacks, parens, string concatenation — {'Hello ' + name} renders
+  // its literal pieces). For JSX attributes, only known user-visible
   // attributes count — className/style/value and config props are not copy.
   // Reaching any other node first (a call argument like cn('cls'), a ===
   // comparison, a style/config object, an array of config values) means the
@@ -124,7 +125,8 @@ function insideJsxExpression (path) {
     if (
       p.isConditionalExpression() ||
       p.isLogicalExpression() ||
-      p.isParenthesizedExpression()
+      p.isParenthesizedExpression() ||
+      (p.isBinaryExpression() && p.node.operator === '+')
     ) continue
     return false
   }
@@ -182,9 +184,26 @@ function scanSource (code, relFile) {
     JSXAttribute (path) {
       const name = path.node.name && (path.node.name.name || path.node.name.namespaceName)
       if (!name || SKIP_ATTRS.has(name)) return
-      if (!UI_ATTRS.has(name)) return
-      const text = literalText(path.node.value)
-      if (text !== null) add(path.node, 'jsx-attr', text)
+      if (UI_ATTRS.has(name)) {
+        const text = literalText(path.node.value)
+        if (text !== null) add(path.node, 'jsx-attr', text)
+        return
+      }
+      // <input type="submit|button|reset" value="…"> renders the value as
+      // button text; every other value (Select options, data inputs) is state.
+      if (name === 'value') {
+        const opening = path.parentPath
+        if (!opening || !opening.isJSXOpeningElement()) return
+        const elName = opening.node.name && (opening.node.name.name || opening.node.name.namespaceName)
+        if (String(elName || '').toLowerCase() !== 'input') return
+        const typeAttr = (opening.node.attributes || []).find(
+          (a) => a.type === 'JSXAttribute' && a.name && a.name.name === 'type' && a.value && a.value.type === 'StringLiteral'
+        )
+        const typeVal = typeAttr ? String(typeAttr.value.value).toLowerCase() : null
+        if (!['submit', 'button', 'reset'].includes(typeVal)) return
+        const text = literalText(path.node.value)
+        if (text !== null) add(path.node, 'jsx-attr', text)
+      }
     },
     ObjectProperty (path) {
       const keyNode = path.node.key
@@ -486,6 +505,23 @@ const x = t(k)`, 'fixture.js')
   expect('snake_case toast must be flagged', f9d.some((f) => f.kind === 'toast' && f.text === 'folder_created'))
   const f9e = scanSource(`<div className={ready ? 'record_button_active' : 'record_button'}/>`, 'fixture.jsx')
   expect('rendered className tokens must not be flagged as chrome', !f9e.some((f) => f.text.includes('record_button')))
+
+  // 9b. String concatenation in JSX children and visible attributes renders
+  //     its literal pieces — MUST be caught. The same concat feeding a
+  //     className call must stay exempt.
+  const f9f = scanSource(`<div>{'Hello ' + name}</div>`, 'fixture.jsx')
+  expect('concatenated JSX children must be flagged', f9f.some((f) => f.kind === 'jsx-expr-string' && f.text === 'Hello'))
+  const f9g = scanSource(`<button title={'Open ' + name}/>`, 'fixture.jsx')
+  expect('concatenated visible attribute must be flagged', f9g.some((f) => f.kind === 'jsx-expr-string' && f.text === 'Open'))
+  const f9h = scanSource(`<div className={'a-' + variant}/>`, 'fixture.jsx')
+  expect('concatenated className tokens must not be flagged', !f9h.some((f) => f.text.includes('a-')))
+
+  // 9c. Visible input values (submit/button/reset) are chrome; state values
+  //     (Select options, data inputs) are not.
+  const f9i = scanSource(`<input type="submit" value="send_form"/>`, 'fixture.jsx')
+  expect('submit input value must be flagged', f9i.some((f) => f.kind === 'jsx-attr' && f.text === 'send_form'))
+  const f9j = scanSource(`<><Select.Option value='all_items'/><input value={name}/></>`, 'fixture.jsx')
+  expect('state value props must not be flagged', !f9j.some((f) => f.text === 'all_items'))
 
   // 10. A concatenated toast MUST be caught ('Saved ' + n).
   const f10 = scanSource(`message.success('Created folder ' + name)`, 'fixture.js')
