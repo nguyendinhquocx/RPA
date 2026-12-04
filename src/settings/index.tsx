@@ -108,7 +108,13 @@ Promise.all([
           borderRadius: 8,
           // calm primary — same near-black token as the side panel
           // (sidepanel-theme.scss); antd derives hover/active shades from it
-          colorPrimary: '#1a1a1a'
+          colorPrimary: '#1a1a1a',
+          // antd derives controlItemBgActive (= Select selected-option bg)
+          // from colorPrimary: with a near-black seed it computes
+          // rgb(89,89,89) — near-black options in LIGHT mode. Neutral grey.
+          controlItemBgActive: '#f0f0f0',
+          controlItemBgActiveHover: '#e8e8e8',
+          controlItemBgSelected: '#f0f0f0'
         }
       }}
     >

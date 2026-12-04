@@ -156,6 +156,12 @@ const sidePanelTheme = {
     colorTextPlaceholder: '#5f6368',
     colorBgContainer: '#ffffff',
     colorBgElevated: '#ffffff',
+    // near-black colorPrimary makes antd compute a near-black selected-option
+    // bg (rgb(89,89,89)) in light dropdowns (Select uses controlItemBgActive)
+    // — neutral grey instead
+    controlItemBgActive: '#f0f0f0',
+    controlItemBgActiveHover: '#e8e8e8',
+    controlItemBgSelected: '#f0f0f0',
     colorLink: '#1a1a1a'
   }
 }
