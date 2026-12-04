@@ -190,49 +190,49 @@
   },
   {
     "file": "src/index.js",
-    "line": 755,
+    "line": 756,
     "kind": "toast",
     "string": "can only run macros when it is not recording or playing",
     "reason": "error/log strings giữ EN vòng này (SPEC-2026-12-03 Out: error text có thể bị so sánh/logic; hiển thị qua toast/log panel)"
   },
   {
     "file": "src/index.js",
-    "line": 909,
+    "line": 910,
     "kind": "toast",
     "string": "can only run test suites when it is not recording or playing",
     "reason": "error/log strings giữ EN vòng này (SPEC-2026-12-03 Out: error text có thể bị so sánh/logic; hiển thị qua toast/log panel)"
   },
   {
     "file": "src/index.js",
-    "line": 1002,
+    "line": 1003,
     "kind": "toast",
     "string": "Test suites are no longer supported. Use folder=... to play all macros in a folder.",
     "reason": "error/log strings giữ EN vòng này (SPEC-2026-12-03 Out: error text có thể bị so sánh/logic; hiển thị qua toast/log panel)"
   },
   {
     "file": "src/index.js",
-    "line": 1021,
+    "line": 1022,
     "kind": "toast",
     "string": "Failed to parse html",
     "reason": "error/log strings giữ EN vòng này (SPEC-2026-12-03 Out: error text có thể bị so sánh/logic; hiển thị qua toast/log panel)"
   },
   {
     "file": "src/index.js",
-    "line": 1031,
+    "line": 1032,
     "kind": "toast",
     "string": "Failed to parse json",
     "reason": "error/log strings giữ EN vòng này (SPEC-2026-12-03 Out: error text có thể bị so sánh/logic; hiển thị qua toast/log panel)"
   },
   {
     "file": "src/index.js",
-    "line": 1037,
+    "line": 1038,
     "kind": "toast",
     "string": "Nothing to import",
     "reason": "error/log strings giữ EN vòng này (SPEC-2026-12-03 Out: error text có thể bị so sánh/logic; hiển thị qua toast/log panel)"
   },
   {
     "file": "src/index.js",
-    "line": 1475,
+    "line": 1476,
     "kind": "native-dialog",
     "string": "Kantu introduced an internal storage migration in this version. It isn't supposed to disturb you, but looks like there is some unexpected error: \\n\\n=> Solution: After you click OK Kantu is going to download your macros and test suites from the old storage into a ZIP file. You can then manually import the macros back into the new Kantu version.\\n\\nIf you see this dialog, please also inform us at team@a9t9.com or in the user forum about the issue.",
     "reason": "error/log strings giữ EN vòng này (SPEC-2026-12-03 Out: error text có thể bị so sánh/logic; hiển thị qua toast/log panel)"

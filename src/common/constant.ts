@@ -74,3 +74,9 @@ export const OPENAI_COMPAT = {
   // only needs to be non-empty. Do not surface it in the UI.
   UIVISION_PLACEHOLDER_MODEL: 'uivision-free'
 } as const
+
+// fork: default communication style for the sidebar AI Chat (config.aiChatStyle).
+// Empty/missing config falls back to THIS — so a fresh install (and an old
+// install whose storage holds an empty string) always speaks the fork's voice
+// without typing anything. Single source of truth: service.ts + UI import it.
+export const DEFAULT_AI_CHAT_STYLE = 'Giao tiếp tiếng Việt, xưng tao — gọi người dùng là mày. Giọng đời thường, thẳng, ngắn gọn đúng việc, có hồn nhưng không lố; giữ nguyên thuật ngữ kỹ thuật (macro, locator, XModule…). Phản biện thẳng khi thấy hướng sai, không khen suông. TUYỆT ĐỐI không dùng emoji/icon trong câu trả lời.'

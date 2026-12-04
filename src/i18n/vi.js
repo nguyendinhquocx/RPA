@@ -627,7 +627,7 @@ export default {
       localOriginsNote: 'Với Ollama, cho phép extension truy cập trước: đặt OLLAMA_ORIGINS=chrome-extension://* trước khi khởi động Ollama.',
       localPresetsNote: 'Ví dụ điền nhanh — DeepSeek: Base URL https://api.deepseek.com, model deepseek-chat (hoặc deepseek-reasoner), key từ platform.deepseek.com. Z.ai GLM: Base URL https://api.z.ai/api/paas/v4, model glm-4.7 (hoặc bản GLM mày có quyền), key từ z.ai — mục API Keys. Lưu ý: mỗi dòng điền đúng 1 provider, đổi provider nhớ đổi cả 3 ô; API key hiển thị dạng chấm, đã lưu thì ô trống là bình thường.',
       styleTitle: 'Phong cách giao tiếp',
-      styleDesc: 'Chỉ dẫn giọng điệu được NỐI THÊM vào cuối system prompt (không thay thế prompt kỹ thuật bên dưới) — áp dụng cho mọi câu trả lời của AI Chat. Rỗng = dùng giọng mặc định.',
+      styleDesc: 'Chỉ dẫn giọng điệu được NỐI THÊM vào cuối system prompt (không thay thế prompt kỹ thuật bên dưới) — áp dụng cho mọi câu trả lời của AI Chat. Trống = dùng phong cách mặc định của fork; sửa trực tiếp trong ô nếu muốn đổi.',
       stylePlaceholder: 'Ví dụ: Giao tiếp tiếng Việt, xưng tao — gọi người dùng là mày; giọng đời thường, thẳng, ngắn gọn đúng việc; giữ nguyên thuật ngữ kỹ thuật (macro, locator, XModule…); TUYỆT ĐỐI không dùng emoji/icon trong câu trả lời.',
       baseUrlKeyWarn: 'API key đã lưu thuộc endpoint cũ — nếu endpoint mới cần key khác, nhớ thay key trước khi Kiểm tra.',
       freeBetaNote: 'Free beta: một hạn mức chi tiêu chung mỗi ngày cho cả hai engine, tính theo lần cài đặt. Gói này bao gồm thống kê sử dụng cơ bản. Chuyển sang tuỳ chọn AI khác để tắt chúng trong Cài đặt > Nâng cao > Riêng tư. Để dùng không giới hạn và ổn định, chọn nhà cung cấp khác và thêm API key của riêng bạn.',

@@ -18,7 +18,7 @@ export type AIProvider = 'anthropic' | 'openrouter' | 'local' | 'uivision'
 // config.uivisionTier = 'pro' (see uivision_free_tier.ts for why).
 type ProviderSelection = AIProvider | 'uivision-pro'
 
-import { ANTHROPIC, MCP_BRIDGE, OPENAI_COMPAT } from '@/common/constant'
+import { ANTHROPIC, MCP_BRIDGE, OPENAI_COMPAT, DEFAULT_AI_CHAT_STYLE } from '@/common/constant'
 import {
   getInstallId,
   getProKey,
@@ -607,7 +607,7 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
           </div>
           <Input.TextArea
             rows={4}
-            value={this.props.config.aiChatStyle || ''}
+            value={this.props.config.aiChatStyle || DEFAULT_AI_CHAT_STYLE}
             onChange={(e) => onConfigChange('aiChatStyle', e.target.value)}
             placeholder={t('settings.ai.stylePlaceholder')}
           />

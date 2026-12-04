@@ -1,5 +1,6 @@
 import { reportUsage } from '@/services/usage'
 import Anthropic from '@anthropic-ai/sdk'
+import { DEFAULT_AI_CHAT_STYLE } from '@/common/constant'
 import { getXModuleVersion } from '@/services/xmodules2/routing'
 
 import Ext from '@/common/web_extension'
@@ -123,8 +124,11 @@ const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean): str
   // tool contract, and the proxy's Environment parser is unaffected.
   // Sanitize the stub marker: toStub() cuts on '\n\nEnvironment: ' — a style
   // containing it would truncate the real Environment from the server prompt
-  // (Terra review 2026-12-04 WARN 2)
-  const rawStyle = (store.getState().config.aiChatStyle || '').trim()
+  // (Terra review 2026-12-04 WARN 2).
+  // Empty/missing config falls back to the fork's default voice — fresh
+  // installs speak it with zero setup (Terra default-merge gap: storage that
+  // flushed an empty string would otherwise shadow the new default forever)
+  const rawStyle = ((store.getState().config.aiChatStyle || '').trim() || DEFAULT_AI_CHAT_STYLE)
   const style = rawStyle.replace(/\n\nEnvironment:/g, '\n\n[Env]:')
   const styleNote = style ? `\n\nCOMMUNICATION STYLE (user-configured — follow it for EVERY reply, it overrides any default tone above): ${style}` : ''
   return `${prompt}${jsFirstNote}\n\nEnvironment: the extension is running in ${isFirefox() ? 'Firefox' : 'a Chromium-based browser (Chrome/Edge)'} on ${osName}. RealUser Simulation XModule (needed for uiv.desktop.* and the classic X commands): ${xmoduleStatus}. OCR: ${ocrNote}.${styleNote}`
