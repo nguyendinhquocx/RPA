@@ -120,8 +120,12 @@ const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean): str
   const osName = isWindows() ? 'Windows' : isMac() ? 'macOS' : 'Linux'
   // fork: user-configured communication style (Settings > AI), appended
   // AFTER the Environment line — it only shapes tone/pronouns, never the
-  // tool contract, and the proxy's Environment parser is unaffected
-  const style = (store.getState().config.aiChatStyle || '').trim()
+  // tool contract, and the proxy's Environment parser is unaffected.
+  // Sanitize the stub marker: toStub() cuts on '\n\nEnvironment: ' — a style
+  // containing it would truncate the real Environment from the server prompt
+  // (Terra review 2026-12-04 WARN 2)
+  const rawStyle = (store.getState().config.aiChatStyle || '').trim()
+  const style = rawStyle.replace(/\n\nEnvironment:/g, '\n\n[Env]:')
   const styleNote = style ? `\n\nCOMMUNICATION STYLE (user-configured — follow it for EVERY reply, it overrides any default tone above): ${style}` : ''
   return `${prompt}${jsFirstNote}\n\nEnvironment: the extension is running in ${isFirefox() ? 'Firefox' : 'a Chromium-based browser (Chrome/Edge)'} on ${osName}. RealUser Simulation XModule (needed for uiv.desktop.* and the classic X commands): ${xmoduleStatus}. OCR: ${ocrNote}.${styleNote}`
 }

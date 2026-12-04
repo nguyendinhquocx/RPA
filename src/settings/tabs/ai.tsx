@@ -435,7 +435,15 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
                 type="text"
                 placeholder={DEFAULT_LOCAL_BASE_URL}
                 value={this.props.config.localAIBaseURL || ''}
-                onChange={(e) => onConfigChange('localAIBaseURL', e.target.value)}
+                onChange={(e) => {
+                  // a saved Bearer key belongs to ONE endpoint — warn before
+                  // it rides to a different provider (Terra review WARN)
+                  const next = e.target.value
+                  const saved = (this.props.config.localAIAPIKey || '').trim()
+                  const cur = this.props.config.localAIBaseURL || ''
+                  if (saved && next && cur && next !== cur) message.warning(t('settings.ai.baseUrlKeyWarn'))
+                  onConfigChange('localAIBaseURL', next)
+                }}
               />
             </div>
             <div className="ai-settings-item">

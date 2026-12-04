@@ -795,7 +795,8 @@ class McpBridgeClient {
           if (a.anthropic_model !== undefined) upd.anthropicModel = String(a.anthropic_model)
           if (a.local_model !== undefined) upd.localAIModel = String(a.local_model)
           if (a.local_base_url !== undefined) upd.localAIBaseURL = String(a.local_base_url)
-          // fork: set the local provider Bearer key from MCP (write-only)
+          // fork: set the local provider Bearer key from MCP (write-only;
+          // redacted from log/reply — Terra review 2026-12-04 BLOCKER 2)
           if (a.local_api_key !== undefined) upd.localAIAPIKey = String(a.local_api_key)
           if (a.cv_scope !== undefined) {
             if (!['browser', 'desktop'].includes(a.cv_scope)) {
@@ -820,8 +821,10 @@ class McpBridgeClient {
             break
           }
           store.dispatch(act.updateConfig(upd) as any)
-          this.log(`AI settings changed over the bridge: ${JSON.stringify(upd)}`)
-          reply({ text: `Applied ${JSON.stringify(upd)}. Takes effect from the NEXT chat/AI call (a new sampling is created when provider|model|baseURL change).\n${this.aiSettingsReport()}` })
+          const shown: any = { ...upd }
+          if (shown.localAIAPIKey) shown.localAIAPIKey = `(set, ${String(shown.localAIAPIKey).length} chars)`
+          this.log(`AI settings changed over the bridge: ${JSON.stringify(shown)}`)
+          reply({ text: `Applied ${JSON.stringify(shown)}. Takes effect from the NEXT chat/AI call (a new sampling is created when provider|model|baseURL change).\n${this.aiSettingsReport()}` })
           break
         }
         default: {

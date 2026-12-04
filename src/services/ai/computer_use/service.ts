@@ -179,7 +179,7 @@ export class ComputerUseService {
 
     this.messages = []
     this.currentLoop = 0
-    this.samplingKey = `${providerConfig.provider}|${providerConfig.model}|${providerConfig.baseURL}`
+    this.samplingKey = `${providerConfig.provider}|${providerConfig.model}|${providerConfig.baseURL}|key:${providerConfig.apiKey}`
 
     if (providerConfig.provider === 'anthropic') {
       const samplingProps: SamplingParams = {
@@ -210,7 +210,9 @@ export class ComputerUseService {
 
   private getSampling = (): ISamplingEngine => {
     const providerConfig = getAIProviderConfig()
-    const key = `${providerConfig.provider}|${providerConfig.model}|${providerConfig.baseURL}`
+    // identity includes the key (memory-only, never logged) — a rotated or
+    // cleared key must recreate the sampling, not ride the old credential
+    const key = `${providerConfig.provider}|${providerConfig.model}|${providerConfig.baseURL}|key:${providerConfig.apiKey}`
 
     if (!this.sampling || key !== this.samplingKey) {
       this.createNewSampling()

@@ -24,13 +24,15 @@ export const KEYS_FILE = 'keys.json'
 export const SHARED_SETTINGS_KEYS = [
   'storageMode', 'macroDir',
   'ocrEngine', 'ocrMode', 'ocrLanguage',
-  'aiProvider', 'uivisionTier', 'anthropicModel', 'openRouterModel', 'localAIBaseURL', 'localAIModel', 'localAIAPIKey', 'aiChatStyle',
+  'aiProvider', 'uivisionTier', 'anthropicModel', 'openRouterModel', 'localAIBaseURL', 'localAIModel', 'aiChatStyle',
   'mcpBridgeEnabled', 'mcpBridgePort',
   'desktopAppEnabled',
   'failsafeCorner', 'playDesktopAnimations'
 ]
 
 // keys.json slot -> extension config key holding that secret
+// (localAIAPIKey lives HERE, not in SHARED_SETTINGS_KEYS — a Bearer secret
+// must never land in the shareable settings.json; Terra review 2026-12-04)
 export const KEY_SLOTS: { [slot: string]: string } = {
   uivisionAi: 'uivisionProKey',
   openrouter: 'openRouterAPIKey',
@@ -202,6 +204,10 @@ export const pushSharedSettings = async (config: any): Promise<SyncResult> => {
   const changed: string[] = []
   if (!s.error) {
     const merged = Object.assign({}, s.obj || {}, subset)
+    // scrub a legacy copy of the local Bearer key: builds before the
+    // 2026-12-04 fix whitelisted localAIAPIKey into settings.json — the
+    // push merge keeps unknown keys, so delete it explicitly on every write
+    if (merged.localAIAPIKey !== undefined) { delete merged.localAIAPIKey; changed.push(SETTINGS_FILE) }
     if (stable(merged) !== stable(s.obj || {})) { await writeText(paths.settingsPath, JSON.stringify(merged, null, 2) + '\n'); changed.push(SETTINGS_FILE) }
   }
   if (!k.error) {
