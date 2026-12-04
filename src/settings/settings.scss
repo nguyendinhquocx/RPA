@@ -25,7 +25,7 @@
   padding: 14px 8px;
   box-sizing: border-box;
   background: #fff;
-  border-right: 1px solid #e3e8ef;
+  // no border-right (owner 2026-12-04): sidebar blends into the flat white page
 
   .settings-brand {
     display: flex;
@@ -111,10 +111,9 @@
 
   .settings-section {
     // no max-width: the section uses the window it is given
-    // flat: white on white, just the hairline border — no shadow
+    // fully flat (owner 2026-12-04): white on white, no border, no shadow —
+    // only spacing separates panes; dark mode keeps its own border
     background: #fff;
-    border: 1px solid #e3e8ef;
-    border-radius: 10px;
     padding: 18px 20px 24px;
   }
 
@@ -500,7 +499,7 @@ html[data-theme='dark'] {
 
   .settings-nav {
     background: #23272f;
-    border-right-color: #353b46;
+    // no border-right in light either — dark stays seamless
 
     .settings-brand-title {
       color: #f6f6f9;
@@ -529,7 +528,9 @@ html[data-theme='dark'] {
   .settings-content {
     .settings-section {
       background: #23272f;
-      border-color: #353b46;
+      // light has no border (fully flat) — dark keeps its own pane border
+      border: 1px solid #353b46;
+      border-radius: 10px;
       box-shadow: none;
     }
 

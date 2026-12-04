@@ -540,7 +540,7 @@ export default {
     nav: {
       general: 'Chung',
       generalHint: 'Side Panel, chế độ lưu trữ, giao diện sáng/tối',
-      ai: 'AI ✨',
+      ai: 'AI',
       aiHint: 'Nhà cung cấp AI, API key, cầu nối MCP',
       ocr: 'OCR',
       ocrHint: 'Engine nhận dạng chữ và ngôn ngữ',
