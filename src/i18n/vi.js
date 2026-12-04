@@ -601,7 +601,7 @@ export default {
       providerPro: 'Ui.Vision AI PRO (Beta) - gấp 10 lần giới hạn miễn phí',
       providerAnthropic: 'Anthropic Claude — kết quả tốt nhất',
       providerOpenrouter: 'OpenRouter — nhiều model, một key',
-      providerLocal: 'Local — tương thích OpenAI (vd. Ollama), không cần key',
+      providerLocal: 'Local / OpenAI-compatible — Ollama, DeepSeek, Z.ai… (nhập Base URL + key)',
       orModel1: 'anthropic/claude-sonnet-5 — khuyến nghị: kết quả tốt nhất',
       orModel2: 'openai/gpt-5.6-luna — giá thấp, kết quả tốt',
       orModel3: 'qwen/qwen3.7-plus — giá thấp, chậm hơn với tác vụ visual',
