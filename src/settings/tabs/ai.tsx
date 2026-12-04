@@ -605,7 +605,7 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
           />
         </div>
 
-        <div className="ai-system-prompt">
+        <div className="ai-system-prompt" style={{ marginTop: 28 }}>
           <div className="row" style={{ marginBottom: '5px' }}>
             <strong>{t('settings.ai.sysPromptTitle')}</strong>
             {isPromptOverridden ? <span className="settings-muted" style={{ marginLeft: '8px' }}>{t('settings.ai.editedTag')}</span> : null}

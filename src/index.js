@@ -313,8 +313,10 @@ const restoreConfig = () => {
         // empty = use the built-in default from macro_agent/service.ts
         aiMacroAgentSystemPrompt: '',
         // fork: communication-style addendum APPENDED to the system prompt
-        // (tone, pronouns, no emoji) — does NOT replace the technical prompt
-        aiChatStyle: '',
+        // (tone, pronouns, no emoji) — does NOT replace the technical prompt.
+        // Default = the fork's own voice (AGENTS.md style, owner 2026-12-04);
+        // installs that already saved a value keep theirs via storage merge
+        aiChatStyle: 'Giao tiếp tiếng Việt, xưng tao — gọi người dùng là mày. Giọng đời thường, thẳng, ngắn gọn đúng việc, có hồn nhưng không lố; giữ nguyên thuật ngữ kỹ thuật (macro, locator, XModule…). Phản biện thẳng khi thấy hướng sai, không khen suông. TUYỆT ĐỐI không dùng emoji/icon trong câu trả lời.',
         // DEV: send this build's prompt on the Ui.Vision tier instead of the
         // server-served one — for testing prompt edits without a proxy deploy
         aiDevLocalPrompt: false,
