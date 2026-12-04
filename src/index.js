@@ -312,6 +312,9 @@ const restoreConfig = () => {
         // custom system prompt for the sidebar AI chat (macro assistant);
         // empty = use the built-in default from macro_agent/service.ts
         aiMacroAgentSystemPrompt: '',
+        // fork: communication-style addendum APPENDED to the system prompt
+        // (tone, pronouns, no emoji) — does NOT replace the technical prompt
+        aiChatStyle: '',
         // DEV: send this build's prompt on the Ui.Vision tier instead of the
         // server-served one — for testing prompt edits without a proxy deploy
         aiDevLocalPrompt: false,

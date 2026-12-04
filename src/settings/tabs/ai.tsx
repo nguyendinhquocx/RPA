@@ -592,6 +592,21 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
 
         <div className="ai-system-prompt">
           <div className="row" style={{ marginBottom: '5px' }}>
+            <strong>{t('settings.ai.styleTitle')}</strong>
+          </div>
+          <div className="row" style={{ marginBottom: '5px', fontSize: '12px' }}>
+            {t('settings.ai.styleDesc')}
+          </div>
+          <Input.TextArea
+            rows={4}
+            value={this.props.config.aiChatStyle || ''}
+            onChange={(e) => onConfigChange('aiChatStyle', e.target.value)}
+            placeholder={t('settings.ai.stylePlaceholder')}
+          />
+        </div>
+
+        <div className="ai-system-prompt">
+          <div className="row" style={{ marginBottom: '5px' }}>
             <strong>{t('settings.ai.sysPromptTitle')}</strong>
             {isPromptOverridden ? <span className="settings-muted" style={{ marginLeft: '8px' }}>{t('settings.ai.editedTag')}</span> : null}
             <Button
