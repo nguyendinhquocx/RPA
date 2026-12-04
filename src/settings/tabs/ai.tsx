@@ -188,7 +188,9 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
       case 'openrouter':
         return 'openRouterAPIKey'
       case 'local':
-        return null // local endpoints usually need no key
+        // fork (2026-12-04): remote OpenAI-compatible endpoints (DeepSeek,
+        // Z.ai GLM, ...) need a Bearer key — the old Ollama-only flow had none
+        return 'localAIAPIKey'
       case 'uivision':
         // The FREE tier has no key entry at all — it authenticates with a
         // generated install ID. Only PRO shows a field.
@@ -268,7 +270,7 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
       const proKey = this.hasProKey() ? getProKey(this.props.config) : ''
       const apiKey = isUIVision
         ? proKey || (await getInstallId())
-        : isLocal ? '' : normalizeApiKey(this.props.config.openRouterAPIKey || '')
+        : isLocal ? normalizeApiKey(this.props.config.localAIAPIKey || '') : normalizeApiKey(this.props.config.openRouterAPIKey || '')
 
       if (provider === 'openrouter' && !apiKey) {
         message.error(t('settings.ai.errOpenrouterKey'))

@@ -24,7 +24,7 @@ export const KEYS_FILE = 'keys.json'
 export const SHARED_SETTINGS_KEYS = [
   'storageMode', 'macroDir',
   'ocrEngine', 'ocrMode', 'ocrLanguage',
-  'aiProvider', 'uivisionTier', 'anthropicModel', 'openRouterModel', 'localAIBaseURL', 'localAIModel',
+  'aiProvider', 'uivisionTier', 'anthropicModel', 'openRouterModel', 'localAIBaseURL', 'localAIModel', 'localAIAPIKey',
   'mcpBridgeEnabled', 'mcpBridgePort',
   'desktopAppEnabled',
   'failsafeCorner', 'playDesktopAnimations'
@@ -35,6 +35,7 @@ export const KEY_SLOTS: { [slot: string]: string } = {
   uivisionAi: 'uivisionProKey',
   openrouter: 'openRouterAPIKey',
   anthropic: 'anthropicAPIKey',
+  localAI: 'localAIAPIKey',
   ocrSpace: 'ocrSpaceApiKey'
 }
 

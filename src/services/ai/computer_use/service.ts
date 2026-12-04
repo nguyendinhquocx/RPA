@@ -79,7 +79,9 @@ export const getAIProviderConfig = (): AIProviderConfig => {
     case 'local':
       return {
         provider,
-        apiKey: '',
+        // fork: Bearer key for remote OpenAI-compatible endpoints (DeepSeek,
+        // Z.ai GLM, ...) — empty for key-less local servers like Ollama
+        apiKey: normalizeApiKey(config.localAIAPIKey || ''),
         baseURL: config.localAIBaseURL || C.OPENAI_COMPAT.DEFAULT_LOCAL_BASE_URL,
         model: config.localAIModel || '',
         label: 'Local AI'

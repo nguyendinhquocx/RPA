@@ -493,7 +493,9 @@ class McpBridgeClient {
         openrouter: config.openRouterModel || '',
         anthropic: config.anthropicModel || '',
         local: config.localAIModel || '',
-        local_base_url: config.localAIBaseURL || ''
+        local_base_url: config.localAIBaseURL || '',
+        // fork: presence only — never echo the key itself over MCP
+        local_api_key_set: !!(config.localAIAPIKey || '').trim()
       },
       cv_scope: config.cvScope || 'browser',
       ocr_engine: Number(config.ocrEngine) || 98,
@@ -793,6 +795,8 @@ class McpBridgeClient {
           if (a.anthropic_model !== undefined) upd.anthropicModel = String(a.anthropic_model)
           if (a.local_model !== undefined) upd.localAIModel = String(a.local_model)
           if (a.local_base_url !== undefined) upd.localAIBaseURL = String(a.local_base_url)
+          // fork: set the local provider Bearer key from MCP (write-only)
+          if (a.local_api_key !== undefined) upd.localAIAPIKey = String(a.local_api_key)
           if (a.cv_scope !== undefined) {
             if (!['browser', 'desktop'].includes(a.cv_scope)) {
               reply({ text: `Error: cv_scope must be "browser" or "desktop", got "${a.cv_scope}".`, isError: true })
