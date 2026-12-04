@@ -6,7 +6,8 @@
 .settings-page {
   display: flex;
   min-height: 100vh;
-  background: #f4f6f9;
+  // flat white — owner request (2026-12-04): simplest possible light surface
+  background: #fff;
   font-size: 14px;
 }
 
@@ -41,11 +42,6 @@
       font-size: 15px;
       font-weight: 600;
       line-height: 1.2;
-    }
-
-    .settings-brand-sub {
-      font-size: 12px;
-      color: #7a8699;
     }
   }
 
@@ -115,11 +111,11 @@
 
   .settings-section {
     // no max-width: the section uses the window it is given
+    // flat: white on white, just the hairline border — no shadow
     background: #fff;
     border: 1px solid #e3e8ef;
     border-radius: 10px;
     padding: 18px 20px 24px;
-    box-shadow: 0 1px 3px rgba(16, 30, 54, 0.06);
   }
 
   .settings-section-title {

@@ -28,7 +28,7 @@ type Section = {
 
 type NavGroup = {
   title: string | null
-  // group header icon (the Ui.Vision logo for the Desktop Automation group)
+  // group header icon (the robot logo, same as the manifest icon)
   icon?: string
   sections: Section[]
 }
@@ -50,7 +50,7 @@ const NAV_GROUPS: NavGroup[] = [
     // Desktop) that runs macros without a browser. Same keys as before, so
     // openSettings('desktop-automation') / ('desktop-app') and old links work.
     title: t('settings.nav.groupDesktop'),
-    icon: 'logo.png',
+    icon: 'logo128.png',
     sections: [
       { key: 'desktop-automation', label: t('settings.nav.setup'), hint: t('settings.nav.setupHint'), component: XModules2Tab },
       {
@@ -129,22 +129,16 @@ export default class SettingsApp extends React.Component<{}, SettingsAppState> {
   render () {
     const active = ALL_SECTIONS.find(s => s.key === this.state.active) || ALL_SECTIONS[0]
     const ActiveComponent = active.component
-    const version = (() => {
-      try {
-        return Ext.runtime.getManifest().version
-      } catch (e) {
-        return ''
-      }
-    })()
 
     return (
       <div className="settings-page">
         <aside className="settings-nav">
           <div className="settings-brand">
-            <img src="logo.png" alt="" onError={(e: any) => { e.target.style.display = 'none' }} />
+            {/* robot logo — same file the manifest icon uses (logo128.png),
+                replacing the old Ui.Vision "U" (owner request 2026-12-04) */}
+            <img src="logo128.png" alt="" onError={(e: any) => { e.target.style.display = 'none' }} />
             <div className="settings-brand-text">
               <div className="settings-brand-title">{t('settings.brand')}</div>
-              <div className="settings-brand-sub">{t('settings.brandSub')}{version ? t('settings.versionSuffix', { version }) : ''}</div>
             </div>
           </div>
 

@@ -536,8 +536,6 @@ export default {
   settings: {
     // chrome-fork display name (T4 brand swap) — display-only, never a key
     brand: 'RPA',
-    brandSub: 'Cài đặt',
-    versionSuffix: ' · v${version}',
 
     nav: {
       general: 'Chung',
@@ -550,7 +548,7 @@ export default {
       visionHint: 'Phạm vi tự động hoá: trình duyệt hay desktop',
       backup: 'Backup',
       backupHint: 'Nhắc backup định kỳ, khôi phục từ ZIP',
-      groupDesktop: 'Desktop Automation',
+      groupDesktop: 'Desktop',
       setup: 'Thiết lập (XModules2)',
       setupHint: 'Module Desktop Automation gốc: cài đặt, thư mục home, quyền truy cập, self-test',
       desktopApp: 'Cài đặt (App)',
