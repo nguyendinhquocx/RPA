@@ -453,6 +453,9 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
             <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
               {t('settings.ai.localOriginsNote')}
             </div>
+            <div className="row" style={{ marginBottom: '10px', fontSize: '12px' }}>
+              {t('settings.ai.localPresetsNote')}
+            </div>
           </>
         )}
 
