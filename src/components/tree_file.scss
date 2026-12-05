@@ -72,12 +72,18 @@
     }
 
     &.error {
+      // Error state is red TEXT on the normal row background — no red fill
+      // (owner decision 2026-12-05).
       & > .tree-node-content {
-        background: $bgError;
+        .file-node-title-file {
+          color: $textError;
+        }
       }
 
       &.blur > .tree-node-content {
-        background: fade-out($color: $bgError, $amount: 0.4);
+        .file-node-title-file {
+          color: fade-out($color: $textError, $amount: 0.4);
+        }
       }
     }
 
@@ -97,7 +103,6 @@
         font-weight: 700;
       }
 
-      &.error,
       &.error-in-sub {
         & > .tree-node-content {
           position: relative;
@@ -111,18 +116,6 @@
             right: 0;
             pointer-events: none;
           }
-        }
-      }
-
-      &.error {
-        & > .tree-node-content {
-          &::after {
-            border: 4px solid $bgError;
-          }
-        }
-
-        &.blur > .tree-node-content::after {
-          border-color: fade-out($color: $bgError, $amount: 0.4);
         }
       }
 

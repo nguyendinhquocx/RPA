@@ -98,7 +98,7 @@ class App extends Component {
           onDragEnd={this.onAiResizeDragEnd}
         />
         <div className="ide-ai-chat-title">
-          <span>{t('tabs.aiChat')} ✨</span>
+          <span>{t('tabs.aiChat')}</span>
           <Button type="text" size="small" title={t('dashboard.hideAiChat')} onClick={this.onCloseAiChat}>✕</Button>
         </div>
         <AiChat renderStatus={this.renderAiChatStatus} />

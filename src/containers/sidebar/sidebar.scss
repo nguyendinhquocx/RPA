@@ -127,7 +127,8 @@
           }
 
           &.error-tc {
-            @include bgColorWithBlur($bgError);
+            // error test-cases are red TEXT on the normal row (owner 2026-12-05)
+            color: $textError;
           }
 
           &.current-tc {

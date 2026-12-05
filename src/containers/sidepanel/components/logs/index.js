@@ -199,30 +199,6 @@ class DataTab extends React.Component {
     }
   }
 
-  prefixHardDisk (str) {
-    const isXFileMode = getStorageManager().isXFileMode()
-    if (!isXFileMode) return str
-
-    return (
-      <div
-        style={{
-          display: 'inline-block'
-        }}
-      >
-        <img
-          src="./img/hard-drive.svg"
-          style={{
-            position: 'relative',
-            top: '3px',
-            marginRight: '5px',
-            height: '15px'
-          }}
-        />
-        <span>{ str }</span>
-      </div>
-    )
-  }
-
   renderScreenshots () {
     if (!this.state.intersectRoot) {
       return null
@@ -328,18 +304,18 @@ class DataTab extends React.Component {
             },
             {
               key: 'Screenshots',
-              label: this.prefixHardDisk(t('data.shots')),
+              label: t('data.shots'),
               children: this.renderScreenshots()
             },
             {
               // key stays 'CSV' — ui.dataTab and the bottom bar switch on it
               key: 'CSV',
-              label: this.prefixHardDisk(t('data.csv')),
+              label: t('data.csv'),
               children: this.renderCSV()
             },
             {
               key: 'Vision',
-              label: this.prefixHardDisk(t('data.visual')),
+              label: t('data.visual'),
               children: this.renderVision()
             }
           ]}

@@ -40,7 +40,10 @@ html[data-theme="dark"] {
   }
 
   .file-root .file-node.error > .tree-node-content {
-    background: #784646;
+    // red text instead of a red row fill (owner 2026-12-05)
+    .file-node-title-file {
+      color: #f28b82;
+    }
   }
 
   .command-row {         

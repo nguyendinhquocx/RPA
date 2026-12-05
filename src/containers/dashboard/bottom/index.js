@@ -402,30 +402,6 @@ class DashboardBottom extends React.Component {
     }
   }
 
-  prefixHardDisk (str) {
-    const isXFileMode = getStorageManager().isXFileMode()
-    if (!isXFileMode) return str
-
-    return (
-      <div
-        style={{
-          display: 'inline-block'
-        }}
-      >
-        <img
-          src="./img/hard-drive.svg"
-          style={{
-            position: 'relative',
-            top: '3px',
-            marginRight: '5px',
-            height: '15px'
-          }}
-        />
-        <span>{ str }</span>
-      </div>
-    )
-  }
-
   shouldUseFileSaverForDownloadingScreenshot () {
     if (Ext.isFirefox()) {
       return true
@@ -871,13 +847,13 @@ class DashboardBottom extends React.Component {
               )
             },
             {
-              label: this.prefixHardDisk(t('data.shots')),
+              label: t('data.shots'),
               key: 'Screenshots',
               children: this.renderScreenshots()
             },
             {
               // key stays 'CSV' — the bottom-bar buttons switch on it
-              label: this.prefixHardDisk(t('data.csv')),
+              label: t('data.csv'),
               key: 'CSV',
               children: (
                 <div className="csv-content">
@@ -886,7 +862,7 @@ class DashboardBottom extends React.Component {
               )
             },
             {
-              label: this.prefixHardDisk('👁' + t('data.visual')),
+              label: t('data.visual'),
               key: 'Vision',
               children: this.renderVisionSection()
             }

@@ -3,6 +3,8 @@ $bgError: #f7c1c1;
 $bgErrorInSub: #f8cf9d;
 $bgSelected: #fdffd1;
 $bgRunning: #d5d6f9;
+// Error state on list rows is red TEXT, not a red row fill (owner 2026-12-05).
+$textError: #d93025;
 
 @mixin flexcol() {
   display: flex;

@@ -30,7 +30,7 @@ import { cn, setIn } from "../common/utils";
 import { goUivUrl } from "../common/uiv_link";
 import Ext from "../common/web_extension";
 import { getState, updateState } from "../ext/common/global_state";
-import { getPlayTab, openSettings, resizeIdeWindowForAiChat } from "../ext/common/tab";
+import { getPlayTab, getReusablePlayTab, openSettings, resizeIdeWindowForAiChat } from "../ext/common/tab";
 import { isScriptPaused, isScriptRunning, onScriptEvent, pauseScript, resumeScript, runScript, stepScript, stopScript } from "../modules/script_runner";
 import { hasUnsavedMacro, isScriptMacroView } from "../recomputed";
 import { getLicenseService } from "../services/license";
@@ -258,63 +258,36 @@ class Header extends React.Component {
     const state = await getState();
     const bwindowId = state.tabIds.bwindowId;
     const wTab = bwindowId != "" ? await this.checkWindowisOpen(bwindowId) : "";
-    Ext.tabs.query({ active: true }).then((tabs) => {
-      if (tabs.length === 0) {
-        getPlayTab().then((tab) => {
-          updateState(setIn(["tabIds", "toPlay"], tab.id));
-          const { commands } = this.props.editing;
-          const { src } = this.props.editing.meta;
-          const openTc = commands.find(
-            (tc) => tc.cmd.toLowerCase() === "open" || "openbrowser"
-          );
-          this.setState({ lastOperation: "play" });
-          this.props.playerPlay({
-            macroId: src && src.id,
-            title: this.getTestCaseName(),
-            extra: {
-              id: src && src.id,
-            },
-            mode: getPlayer().C.MODE.STRAIGHT,
-            playUrl: tab.url,
-            playtabIndex: tab.index,
-            playtabId: tab.id,
-            startIndex: 0,
-            startUrl: openTc ? openTc.target : null,
-            resources: commands,
-            postDelay: this.props.config.playCommandInterval * 1000,
-            isStep: isStep,
-            superFast: false,
-            hasOnDownloadCmd: false
-          });
-        });
-      } else {
-        const tab = wTab != "" ? wTab : tabs[0];
-        updateState(setIn(["tabIds", "toPlay"], tab.id));
-        const { commands } = this.props.editing;
-        const { src } = this.props.editing.meta;
-        const openTc = commands.find(
-          (tc) => tc.cmd.toLowerCase() === "open" || "openbrowser"
-        );
-        this.setState({ lastOperation: "play" });
-        this.props.playerPlay({
-          macroId: src && src.id,
-          title: this.getTestCaseName(),
-          extra: {
-            id: src && src.id,
-          },
-          mode: getPlayer().C.MODE.STRAIGHT,
-          playUrl: tab.url,
-          playtabIndex: tab.index,
-          playtabId: tab.id,
-          startIndex: 0,
-          startUrl: openTc ? openTc.target : null,
-          resources: commands,
-          postDelay: this.props.config.playCommandInterval * 1000,
-          isStep: isStep,
-          superFast: false,
-          hasOnDownloadCmd: false
-        });
-      }
+    // Macros run in their own dedicated play tab — never over the tab the
+    // user is reading (owner decision 2026-12-05). Reuse the play tab when it
+    // exists; getReusablePlayTab opens a fresh one when it doesn't. An
+    // explicit wTab (window=...) still wins.
+    const tab = wTab != "" ? wTab : await getReusablePlayTab();
+    if (!tab) return;
+    updateState(setIn(["tabIds", "toPlay"], tab.id));
+    const { commands } = this.props.editing;
+    const { src } = this.props.editing.meta;
+    const openTc = commands.find(
+      (tc) => tc.cmd.toLowerCase() === "open" || "openbrowser"
+    );
+    this.setState({ lastOperation: "play" });
+    this.props.playerPlay({
+      macroId: src && src.id,
+      title: this.getTestCaseName(),
+      extra: {
+        id: src && src.id,
+      },
+      mode: getPlayer().C.MODE.STRAIGHT,
+      playUrl: tab.url,
+      playtabIndex: tab.index,
+      playtabId: tab.id,
+      startIndex: 0,
+      startUrl: openTc ? openTc.target : null,
+      resources: commands,
+      postDelay: this.props.config.playCommandInterval * 1000,
+      isStep: isStep,
+      superFast: false,
+      hasOnDownloadCmd: false
     });
   };
 
@@ -609,15 +582,25 @@ class Header extends React.Component {
               <Button
                 shape="circle"
                 className={cn("btn-ai-chat", {
-                  // draw the eye on a fresh IDE open — but only when the panel
+                  // draw the eye on a fresh IDE open — only when the panel
                   // is closed; an open panel is its own advertisement
                   attention: this.state.aiIconAttention && !this.isAiChatOpen(),
                 })}
-                type={this.isAiChatOpen() ? "primary" : "default"}
                 title={this.isAiChatOpen() ? t("dashboard.hideAiChat") : t("dashboard.showAiChat")}
                 onClick={this.onToggleAiChat}
               >
-                ✨
+                {/* brand robot, currentColor so it stays black-on-white in light
+                    mode and light-on-dark in dark mode (Terra review B, 2026-12-05) */}
+                <svg
+                  viewBox="0 -960 960 960"
+                  width="15"
+                  height="15"
+                  fill="currentColor"
+                  aria-hidden="true"
+                  style={{ display: 'block', margin: '0 auto' }}
+                >
+                  <path d="M160-120v-220q0-24.75 17.63-42.38Q195.25-400 220-400h520q24.75 0 42.38 17.62Q800-364.75 800-340v220H160Zm200-320q-83 0-141.5-58.5T160-640q0-83 58.5-141.5T360-840h240q83 0 141.5 58.5T800-640q0 83-58.5 141.5T600-440H360ZM220-180h520v-160H220v160Zm140-320h240q58.33 0 99.17-40.76 40.83-40.77 40.83-99Q740-698 699.17-739q-40.84-41-99.17-41H360q-58.33 0-99.17 40.76-40.83 40.77-40.83 99Q220-582 260.83-541q40.84 41 99.17 41Zm21.5-118.68q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm240 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68ZM480-180Zm0-460Z" />
+                </svg>
               </Button>
             </Popover>
             <Button shape="circle" title={t("controlbar.settingsTitle")} onClick={() => openSettings()}>
