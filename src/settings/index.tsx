@@ -70,32 +70,46 @@ Promise.all([
     return import('@/services/shared_settings').then(s => s.pullSharedSettings((store.getState() as any).config, (patch: any) => store.dispatch(updateConfig(patch))))
   }).catch(() => {})
 
-  // live sync with the side panel / IDE (same pattern as the side panel)
+  // Live sync from other pages. Refresh the per-page XFile cache before a
+  // shared macroDir/mode change reaches components that resolve storage paths.
+  let configSyncQueue = Promise.resolve()
   storage.addListener((changes: any[]) => {
     const change = (changes || []).find(c => c.key === 'config')
     if (!change || !change.newValue) return
 
-    const current: any = (store.getState() as any).config || {}
-    const changedConfig = Object.keys(change.newValue).reduce((acc: any, key: string) => {
-      const newVal = change.newValue[key]
-      const curVal = current[key]
-      const changed = typeof newVal === 'object' && newVal !== null
-        ? JSON.stringify(newVal) !== JSON.stringify(curVal)
-        : newVal !== curVal
-      if (changed) acc[key] = newVal
-      return acc
-    }, {})
+    configSyncQueue = configSyncQueue.then(() => {
+      const oldConfig: any = change.oldValue || {}
+      const newMode = change.newValue.storageMode
+      const manager = getStorageManager()
+      const currentType = manager.getCurrentStrategyType()
+      const modeChanged = !!newMode && newMode !== oldConfig.storageMode && newMode !== currentType
+      const nonceChanged = !!change.newValue.storageReloadNonce && change.newValue.storageReloadNonce !== oldConfig.storageReloadNonce
+      const macroDirChanged = change.newValue.macroDir !== oldConfig.macroDir
+      const needsXFileRefresh = (modeChanged && newMode === StorageStrategyType.XFile) ||
+        (currentType === StorageStrategyType.XFile && (nonceChanged || macroDirChanged))
+      const refresh = needsXFileRefresh ? getXFile().getConfig() : Promise.resolve()
 
-    if (Object.keys(changedConfig).length) {
-      store.dispatch(updateConfigFromStorage(changedConfig))
-      if ('useDarkTheme' in changedConfig) applyTheme(!!changedConfig.useDarkTheme)
-      // follow live storage-mode switches (another page changing the mode, or
-      // the background writing the fresh-install default) — the redux config
-      // updated but the page's storage manager stayed on its boot-time mode
-      if ('storageMode' in changedConfig && changedConfig.storageMode) {
-        try { getStorageManager().setCurrentStrategyType(changedConfig.storageMode) } catch (e) { /* mode not usable here */ }
-      }
-    }
+      return refresh.then(() => {
+        const current: any = (store.getState() as any).config || {}
+        const changedConfig = Object.keys(change.newValue).reduce((acc: any, key: string) => {
+          const newVal = change.newValue[key]
+          const curVal = current[key]
+          const changed = typeof newVal === 'object' && newVal !== null
+            ? JSON.stringify(newVal) !== JSON.stringify(curVal)
+            : newVal !== curVal
+          if (changed) acc[key] = newVal
+          return acc
+        }, {})
+
+        if (Object.keys(changedConfig).length) {
+          store.dispatch(updateConfigFromStorage(changedConfig))
+          if ('useDarkTheme' in changedConfig) applyTheme(!!changedConfig.useDarkTheme)
+        }
+        if (modeChanged) {
+          try { manager.setCurrentStrategyType(newMode) } catch (e) { /* mode not usable here */ }
+        }
+      })
+    }).catch(e => console.warn('config sync failed', e))
   })
 
   document.title = 'RPA Settings'

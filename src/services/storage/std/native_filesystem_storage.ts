@@ -164,23 +164,16 @@ export class NativeFileSystemStandardStorage extends StandardStorage implements 
       }
 
       return this.fs.getFileSystemEntryInfo({ path: fullPath })
-      .then(
-        (info) => {
-          return {
-            dir,
-            name,
-            fullPath,
-            relativePath,
-            isFile:       !info.isDirectory,
-            isDirectory:  info.isDirectory,
-            lastModified: new Date(info.lastWriteTime),
-            size:         info.length
-          }
-        },
-        (e: Error) => {
-          return noEntry
-        }
-      )
+      .then((info) => ({
+        dir,
+        name,
+        fullPath,
+        relativePath,
+        isFile:       !info.isDirectory,
+        isDirectory:  info.isDirectory,
+        lastModified: new Date(info.lastWriteTime),
+        size:         info.length
+      }))
     })
   }
 

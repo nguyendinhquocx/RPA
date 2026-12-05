@@ -302,7 +302,17 @@ class SidebarTestCases extends React.Component {
         ) : null}
         <FileTree
           nodes={filteredMacroFileNodeData}
-          rootPath={getStorageManager().getMacroStorage().dirPath('')}
+          // resolving storage can throw (XFile home not set / stale macro
+          // folder) — a sync throw inside render would blank the whole window,
+          // not just this list
+          rootPath={(() => {
+            try {
+              return getStorageManager().getMacroStorage().dirPath('')
+            } catch (e) {
+              log.warn('could not resolve macro storage folder for the macro tree', e)
+              return ''
+            }
+          })()}
           onClick={this.onClickMacroNode}
           onContextMenu={this.onContextMenuNode}
           onToggle={this.onToggleNode}

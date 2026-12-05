@@ -75,7 +75,7 @@ export const NEW_MACRO_SCRIPT = `// New macro — runnable uiv.* examples are in
 // "A short welcome tour.js", "Like Ui.Vision？Give us a star 🌟.js" (fullwidth
 // ？ — the ASCII one is illegal in Windows file names and sanitizeFileName
 // strips it, and macros are real files in hard-drive storage mode) and
-// "Draw a cat🐱.js" — see installWelcomeMacro in actions/index.js). All are
+// "Draw a cat🐱.js" — see getWelcomeMacroSet in actions/index.js). All are
 // also part of the JS demo set below, so the restore button brings them back
 // after the user deletes the root copies.
 export const WELCOME_SCRIPT = `// A little guided tour of Ui.Vision — and of uiv.banner, the on-page
@@ -426,7 +426,7 @@ uiv.log('PASS: both wheel axes, reverse direction, reveal target, and already-vi
   },
   {
     // a fresh install also writes this macro at the TREE root (see
-    // installWelcomeMacro); this copy in the demo folder is what the
+    // getWelcomeMacroSet); this copy in the demo folder is what the
     // restore button brings back after the root copy is deleted
     fileName: 'A short welcome tour.js',
     path: 'Browser Core/A short welcome tour.js',

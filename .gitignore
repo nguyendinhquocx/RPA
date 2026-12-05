@@ -23,3 +23,14 @@ extension/lib/tesseract/lang/*
 
 # proprietary XModules installer - local only, never redistribute
 vendor/
+
+# Ui.Vision runtime/user data: pCloud may sync these, GitHub must not.
+/macro/**
+!/macro/.gitkeep
+/macros/**
+/datasources/**
+/images/**
+/screenshots/**
+/logs/**
+/settings.json
+/keys.json

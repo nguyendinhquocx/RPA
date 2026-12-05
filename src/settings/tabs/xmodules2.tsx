@@ -12,11 +12,13 @@ import * as actions from '@/actions'
 import { getXModule2API, diagnoseHostConnectError, PermissionStatus } from '@/services/xmodules2/native'
 import { goUivUrl } from '@/common/uiv_link'
 import { getNativeCVAPI } from '@/services/desktop'
+import { getNativeFileSystemAPI } from '@/services/filesystem'
 import { getNativeXYAPI, MouseButton, MouseEventType } from '@/services/xy'
 import { getDesktopDipAnchor, dipToPhysPoint, getDesktopCaptureHint } from '@/services/desktop_dip'
 import { probeXModules2, xmodules2Active, getXModuleVersion, xmoduleVersionOutdated, MIN_XMODULE2_VERSION } from '@/services/xmodules2/routing'
 import { searchImageInExtension as searchV2 } from '@/services/vision2/adaptor'
 import { getXFile } from '@/services/xmodules/xfile'
+import { projectMacroDirectory } from '@/services/storage/macro_path'
 import { Input } from 'antd'
 import { isLinux, isMac } from '@/common/ts_utils'
 import { State } from '@/reducers/state'
@@ -109,6 +111,18 @@ const makeWasmSelfTest = (): { patternUrl: string; targetUrl: string } => {
   drawTile(tctx, 70, 40)
 
   return { patternUrl: pat.toDataURL(), targetUrl: target.toDataURL() }
+}
+
+// Resolver errors carry a stable code — map them to localized copy here so
+// the raw English message never reaches the UI.
+const macroDirErrorText = (e: any): string => {
+  switch (e && e.code) {
+    case 'E_MACRO_HOME_MISSING': return t('files.macroDirErrorHomeMissing')
+    case 'E_MACRO_HOME_RELATIVE': return t('files.macroDirErrorHomeRelative')
+    case 'E_MACRO_NOT_CHILD': return t('files.macroDirErrorNotChild', { path: String(e.path || '') })
+    case 'E_MACRO_INVALID_PATH': return t('files.macroDirErrorInvalid', { path: String(e.path || '') })
+    default: return String((e && e.message) || e)
+  }
 }
 
 class XModules2Tab extends React.Component<Props, OwnState> {
@@ -414,13 +428,50 @@ class XModules2Tab extends React.Component<Props, OwnState> {
   }
 
   saveRootDir = () => {
-    getXFile().setConfig({ rootDir: this.state.rootDir }).then(ok => {
-      this.setState({ rootDirDirty: false })
-      message[ok ? 'success' : 'error'](ok ? t('settings.xmodules2.savedHome') : t('settings.xmodules2.saveHomeFailed'))
-      // OPEN-ISSUES 38: the desktop app finds settings.json/keys.json through
-      // the host's pointer file — keep it in step with the extension's choice
-      // (host 2.1.0+; older hosts do not know the method, which is fine)
-      if (ok) getXModule2API().invoke('set_home_dir', { path: this.state.rootDir }).catch(() => {})
+    const rootDir = this.state.rootDir.trim()
+    let macroDir: string
+    try {
+      macroDir = projectMacroDirectory(rootDir)
+    } catch (e: any) {
+      message.error(macroDirErrorText(e))
+      return
+    }
+
+    getXFile().getConfig().then(previous => {
+      const previousRoot = String((previous && previous.rootDir) || '')
+      const rollback = (error: any) => getXFile().setConfig({ rootDir: previousRoot })
+        .catch(() => false)
+        .then(() => {
+          if (!previousRoot) return undefined
+          return getXModule2API().invoke('set_home_dir', { path: previousRoot }).catch(() => undefined)
+        })
+        .then(() => { throw error })
+
+      return getXFile().setConfig({ rootDir }).then(ok => {
+        if (!ok) throw new Error(t('settings.xmodules2.saveHomeFailed'))
+        return getXFile().sanityCheck()
+      }).then(() => {
+        // Create the shared macro base directory before the panels reload and
+        // run strict preflight; stat on a child of a missing XModule folder is
+        // not a reliable way to distinguish missing from host errors.
+        return getNativeFileSystemAPI().ensureDir({ path: macroDir }).then(ok => {
+          if (!ok) throw new Error(t('settings.xmodules2.saveHomeFailed'))
+        })
+      }).then(() => {
+        // Validate the selected Home directory before changing the shared
+        // native pointer. This must succeed so settings.json and keys.json
+        // follow the same root as the macro files.
+        return getXModule2API().invoke('set_home_dir', { path: rootDir })
+      }).catch(rollback)
+    }).then(() => {
+      this.setState({ rootDir, rootDirDirty: false })
+      // macroDir is shared with Ui.Vision for Desktop; both clients now use
+      // <repo-root>/macro. The nonce makes every open panel/IDE reload that
+      // path immediately, even though XFile caches are per-page.
+      this.props.updateConfig({ macroDir, storageReloadNonce: Date.now() })
+      message.success(t('settings.xmodules2.savedHome'))
+    }).catch((e: any) => {
+      message.error(String(e?.message || e))
     })
   }
 

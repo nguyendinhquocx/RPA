@@ -688,33 +688,10 @@ class Sidepanel extends React.Component {
     }
     Ext.tabs.onRemoved.addListener(this._onAnyTabRemoved)
 
-    // keep this page's config in sync with changes other pages (settings
-    // window, IDE) write to storage — e.g. an AI provider switch
-    // TODO: consider using other storage key to keep temporary configs like showSidePanel, oneTimeShowSidePanel
+    // Config sync is centralized in src/index.js, which refreshes the XFile
+    // root cache before publishing macroDir to Redux. This listener handles
+    // only background routing state so it cannot render a stale-root path.
     storage.addListener(([storage]) => {
-      if (storage.key === 'config') {
-        // apply ALL changed keys, objects/arrays included, compared by value
-        const changedConfig = Object.keys(storage.newValue).reduce((acc, key) => {
-          const newVal = storage.newValue[key]
-          const curVal = this.props.config[key]
-          const changed =
-            typeof newVal === 'object' && newVal !== null
-              ? JSON.stringify(newVal) !== JSON.stringify(curVal)
-              : newVal !== curVal
-          if (changed) {
-            acc[key] = newVal
-          }
-          return acc
-        }, {})
-        if (Object.keys(changedConfig).length) {
-          console.log('config sync from storage:>> changed keys:', Object.keys(changedConfig))
-          // updateConfigFromStorage does NOT write back to storage — a
-          // write-back here would clobber other pages' changes (every page
-          // saves its FULL config) and re-trigger this listener in a loop
-          this.props.updateConfigFromStorage(changedConfig)
-        }
-      }
-
       // IDE window opened/closed → panel routing changes in the background
       // state; only these two fields matter (background_state also changes on
       // every tab switch via lastActivated — don't re-check on those)

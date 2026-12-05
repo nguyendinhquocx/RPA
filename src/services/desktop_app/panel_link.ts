@@ -26,6 +26,7 @@ import { isScriptRunning, runScript, stopScript } from '@/modules/script_runner'
 import { getMacroFileNodeList } from '@/recomputed'
 import { store } from '@/redux'
 import { StorageStrategyType, getStorageManager } from '@/services/storage'
+import { resolveMacroDirectory } from '@/services/storage/macro_path'
 import { getXFile } from '@/services/xmodules/xfile'
 import { desktopAppPort, getDesktopAppClient, macroRunTarget } from './index'
 import { macroCallName, callArea } from './call_contract'
@@ -62,13 +63,14 @@ const ensureWebTab = async (): Promise<void> => {
 const normPath = (s: string): string =>
   String(s || '').replace(/\\/g, '/').replace(/^\/+/, '').replace(/\.(js|json)$/i, '').toLowerCase()
 
-// the extension's hard-drive macro folder: <xfile root>/macros (the rule of
-// Settings > Desktop Automation > Settings (App))
+// the extension's hard-drive macro folder: configured macroDir (legacy
+// fallback <xfile root>/macros), shared with the helper app through settings.json
 const extensionMacroDir = async (): Promise<string> => {
-  const config: any = await getXFile().getConfig().catch(() => null)
-  const root = String((config && config.rootDir) || '')
+  const xfileConfig: any = await getXFile().getConfig().catch(() => null)
+  const root = String((xfileConfig && xfileConfig.rootDir) || '')
   if (!root) return ''
-  return root.replace(/[\\/]+$/, '') + (root.indexOf('\\') >= 0 ? '\\macros' : '/macros')
+  const appConfig: any = (store.getState() as any).config || {}
+  return resolveMacroDirectory(root, appConfig.macroDir)
 }
 
 const sameDir = (a: string, b: string): boolean => {
@@ -124,7 +126,12 @@ const runForApp = async (msg: any) => {
     }
     // ... in the app's folder
     const appDir = String((client.status && client.status.macroDir) || '')
-    const extDir = await extensionMacroDir()
+    let extDir: string
+    try {
+      extDir = await extensionMacroDir()
+    } catch (e: any) {
+      return fail(`cannot resolve the extension's macro folder: ${String((e && e.message) || e)}`)
+    }
     if (appDir && extDir && !sameDir(appDir, extDir)) {
       return fail(`cannot play "${name}" for the desktop app: the app's macro folder (${appDir}) is not the extension's (${extDir}) — point both at the same XModule home folder (app: Settings > Macro folder; extension: Settings > Desktop Automation > Settings (App))`)
     }

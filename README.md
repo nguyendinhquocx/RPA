@@ -110,3 +110,14 @@ Once done, the ready-to-use extension code appears in the `/dist` directory (Chr
 - `mcp/` - the Ui.Vision MCP bridge, which lets Claude Code and other MCP clients create, edit and run macros. See [mcp/README.md](mcp/README.md)
 - `dist/`, `dist_ff/` - build output for Chrome/Edge and Firefox
 
+## Fork: project-local macro storage
+
+For the unpacked `nguyendinhquocx/RPA` fork, macros can be stored as real files in the project so the sidebar assistant and MCP clients use the same source and pCloud can sync it:
+
+1. In **Settings → Desktop Automation → Setup**, set **Home directory** to this repository root.
+2. In **Settings → General**, select **Hard Drive** storage. The extension's macro directory is `<repo-root>/macro/`; JavaScript macros are plain `.js` files.
+
+This fork seeds missing bundled Welcome/JavaScript demo macros without overwriting files already in `macro/`. Existing macros in Browser storage and legacy XFile `macros/` folders are not migrated or deleted. If extension settings are reset or the project is opened on another computer, set Home directory to the repository root again and select Hard Drive.
+
+Runtime data is intentionally pCloud-synced but excluded from Git by `.gitignore` (`macro/`, legacy `macros/`, `settings.json`, `keys.json`, `datasources/`, `images/`, `screenshots/`). Do not force-add these files to the public repository.
+

@@ -1,4 +1,5 @@
 import { usageStatisticsDefault } from '@/services/usage/preferences'
+import { t } from '@/i18n'
 import { migrateInvokeConfig } from './common/invoke_policy'
 import { withDebugger } from './common/debugger'
 /* global PREINSTALL_CSV_LIST PREINSTALL_VISION_LIST */
@@ -20,7 +21,7 @@ import { Provider, createStore, reducer, store } from './redux'
 import { initPlayer } from './init_player'
 import Ext from './common/web_extension'
 import csIpc from './common/ipc/ipc_cs'
-import { getStorageManager, StorageManagerEvent, StorageStrategyType } from './services/storage'
+import { getStorageManager, StorageManagerEvent, StorageStrategyType, StorageTarget } from './services/storage'
 import { PREINSTALL_ROOT_FOLDER } from './config/preinstall_macros'
 import { polyfillTimeoutFunctions } from './services/timeout/cs_timeout'
 import { FlatStorageEvent } from './services/storage/flat/storage'
@@ -44,6 +45,7 @@ import {
   setEditing,
   setTimeoutStatus,
   updateConfig,
+  updateConfigFromStorage,
   addLog,
   clearLogs,
   doneInspecting,
@@ -58,8 +60,7 @@ import {
   setVariables,
   updateUI,
   resetEditingIfNeeded,
-  installWelcomeMacro,
-  restoreDemoMacros,
+  seedDefaultMacrosIfMissing,
   setMacrosExtra,
   findSameNameMacro,
   renameVisionImage,
@@ -1259,19 +1260,11 @@ const updatePageTitle = (args) => {
   document.title = `${origTitle} - (Tab: ${args.title})`
 }
 
-// A fresh install starts with THREE macros at the tree root — the welcome
-// tour "A short welcome tour.js", "Like Ui.Vision？Give us a star 🌟.js" and
-// "Draw a cat🐱.js" — plus the full JS demo set in the "Demo and QA Test
-// Scripts" folder (with its csv/vision resources). The folder starts
-// collapsed (see getFolded in recomputed/index.ts), so the root macros stay
-// in view. The CLASSIC demo set is never auto-installed; it arrives only via
-// Settings > General > "For Tech Support/QA" > Restore Demo Macros (Classic),
-// into "Demo and QA Test Scripts (Classic)". The version marker is still
-// written, so installs that predate this keep their upgrade history
-// consistent and the sets are written only once, not on every startup.
+// A fresh install receives the Welcome macros and bundled JS demos. This is
+// safe for a reinstall too: a project-local macro folder may survive while
+// the extension's preinstall_info does not, so startup must only fill gaps.
 function installFreshMacroSet () {
-  return store.dispatch(installWelcomeMacro())
-  .then(() => store.dispatch(restoreDemoMacros('js')))
+  return store.dispatch(seedDefaultMacrosIfMissing())
 }
 
 // Does "Demo and QA Test Scripts" exist in the CURRENT macro storage? A
@@ -1287,82 +1280,131 @@ function demoFolderExists () {
   }
 }
 
+const hasUnmigratedLegacySeedMode = (info, type) =>
+  !!(info && (info.seededModes || []).includes(type) &&
+    !(info.legacySeededModesMigrated || []).includes(type))
+
+let preinstallInfoWriteQueue = Promise.resolve()
+function updatePreinstallInfo (update) {
+  const write = () => storage.get('preinstall_info').then(current =>
+    storage.set('preinstall_info', update(current || {}))
+  )
+  const locks = typeof navigator !== 'undefined' && navigator.locks
+  if (locks && typeof locks.request === 'function') {
+    return locks.request('uivision-preinstall-info', { mode: 'exclusive' }, write)
+  }
+
+  // Same-page fallback for older engines without Web Locks.
+  const next = preinstallInfoWriteQueue.then(write, write)
+  preinstallInfoWriteQueue = next.catch(() => undefined)
+  return next
+}
+
 function tryPreinstall () {
-  return storage.get('preinstall_info')
+  const type = getStorageManager().getCurrentStrategyType()
+  const refresh = type === StorageStrategyType.XFile ? getXFile().getConfig() : Promise.resolve()
+  return refresh.then(() => storage.get('preinstall_info'))
   .then(info => {
     const askedVersions = (info && info.askedVersions) || []
     const thisVersion = globalConfig.preinstall.version
     if (askedVersions.indexOf(thisVersion) !== -1) return false
 
-    // Fresh install: welcome macros + the JS demo set. Existing install with
-    // a new demo-set version: the JS demo folder is rewritten from the
-    // shipped set (delete + write, like the Settings restore button) - but
-    // ONLY while that folder still exists. A user who deleted it said no to
-    // the demos; they come back only through Settings > Advanced > Replay >
-    // Restore Demo Macros (rule 2026-09-16, replaces the overwrite option).
+    // A legacy mode marker has no path identity. On its first migration, trust
+    // it for the existing store so a deleted demo is not resurrected. Once the
+    // current path is recorded, a later Home change gets a fresh safe seed.
+    const preserveLegacyChoice = hasUnmigratedLegacySeedMode(info, type)
+
+    // Both first install and automatic demo-set upgrades are non-destructive.
+    // Only the explicit Restore Demo button may reset the demo folder. When an
+    // owner deleted that folder, keep honoring that choice on version updates.
     const installOnFresh = !info
       ? installFreshMacroSet()
-      : demoFolderExists().then(exists => (
-        exists
-          ? store.dispatch(restoreDemoMacros('js'))
-            .then(() => log('demo macros rewritten for demo-set version ' + thisVersion))
-          : log('demo folder absent - not recreated for demo-set version ' + thisVersion + ' (Restore Demo Macros brings it back)')
-      ))
+      : preserveLegacyChoice
+        ? Promise.resolve().then(() => log(`preserving legacy '${type}' demo deletion choice`))
+        : demoFolderExists().then(exists => (
+          exists
+            ? store.dispatch(seedDefaultMacrosIfMissing())
+              .then(() => log('missing bundled macros added for demo-set version ' + thisVersion))
+            : log('demo folder absent - not recreated for demo-set version ' + thisVersion + ' (Restore Demo Macros brings it back)')
+        ))
 
     // The version marker is written ONLY after the install actually
-    // succeeded. It used to be written unconditionally, with the failure
-    // swallowed by a .catch right here — so one transient error (a storage
-    // backend that was not ready yet, a hard-drive root that did not exist)
-    // left the profile permanently marked as "already offered" and the user
-    // never got the demos, on this or any later start.
-    return installOnFresh.then(() => storage.set('preinstall_info', {
-      ...(info || {}),
-      askedVersions: [...askedVersions, thisVersion]
+    // succeeded. A transient failure leaves a later startup free to retry.
+    return installOnFresh.then(() => updatePreinstallInfo(cur => {
+      const currentAskedVersions = (cur && cur.askedVersions) || []
+      if (currentAskedVersions.includes(thisVersion)) return cur
+      return {
+        ...(cur || {}),
+        askedVersions: [...currentAskedVersions, thisVersion]
+      }
     }))
   })
 }
 
-// The macro set above is written into ONE storage backend — whichever is
-// current when it runs, which on a fresh install is always browser storage.
-// Installing the FileAccess XModule and switching Storage Mode to "File
-// system (on hard drive)" therefore drops the user into a backend nobody
-// ever seeded: empty macro tree, no welcome tour, no demos, no csv/vision
-// resources for the demos to find. That is the "XModules installed, no demo
-// macros" report — nothing failed, the demos were simply written somewhere
-// else. So seed a backend the first time it is selected, and remember it in
-// preinstall_info.seededModes so this happens at most once per backend.
-//
-// The install only fires while the backend's macro tree is still EMPTY, so
-// an existing hard-drive library is never written into; a backend that
-// already holds macros is just recorded as seeded.
+// identity is derived from the CAPTURED storage so a concurrent mode switch
+// can never pair files written to one backend with a marker for another
+const macroStoreIdentity = (type, macroStorage) => {
+  const folder = macroStorage.dirPath('/')
+  const normalized = macroStorage.isWin32Path()
+    ? folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    : folder.replace(/\/+$/, '')
+  return `${type}:${normalized}`
+}
+
+// A backend may be selected with an empty folder, or XFile Home may be moved
+// to a new project root. Seed by concrete storage path, not just Browser/XFile,
+// and only-if-missing so existing/user-edited files survive either event.
 function ensureStorageModeSeeded (type) {
   if (type !== StorageStrategyType.Browser && type !== StorageStrategyType.XFile) {
     return Promise.resolve()
   }
 
-  const markSeeded = () => storage.get('preinstall_info')
-  .then(cur => storage.set('preinstall_info', {
-    ...(cur || {}),
-    seededModes: [...new Set([...((cur && cur.seededModes) || []), type])]
-  }))
+  const refresh = type === StorageStrategyType.XFile ? getXFile().getConfig() : Promise.resolve()
+  return refresh.then(() => {
+    // Capture the concrete stores for THIS type AFTER the config refresh: every
+    // seed read/write below goes to the captured backend, so a concurrent mode
+    // switch can never write files to one store while the marker claims
+    // another (Terra review A4, 2026-12-05).
+    const m = getStorageManager()
+    const stores = {
+      macroStorage:   m.getStorageForTarget(StorageTarget.Macro, type),
+      csvStorage:     m.getStorageForTarget(StorageTarget.CSV, type),
+      visionStorage:  m.getStorageForTarget(StorageTarget.Vision, type)
+    }
+    const identity = macroStoreIdentity(type, stores.macroStorage)
+    return storage.get('preinstall_info').then(info => {
+      const seededStores = (info && info.seededStores) || []
+      if (seededStores.includes(identity)) return
 
-  return storage.get('preinstall_info')
-  .then(info => {
-    const seededModes = (info && info.seededModes) || []
-    if (seededModes.indexOf(type) !== -1) return
+      const markSeeded = (legacyMigrated = false) => updatePreinstallInfo(cur => ({
+        ...(cur || {}),
+        // seededModes is the LEGACY upstream field — never write it fresh. A
+        // freshly-seeded store only records its path identity: writing the
+        // modern marker into seededModes made a later Home change read it as
+        // "legacy, unmigrated" and silently skip seeding the new root.
+        seededStores: [...new Set([...((cur && cur.seededStores) || []), identity])],
+        ...(legacyMigrated ? {
+          legacySeededModesMigrated: [...new Set([...((cur && cur.legacySeededModesMigrated) || []), type])]
+        } : {})
+      }))
 
-    // listR throws when the backend is not usable at all (hard-drive mode
-    // with no reachable root dir) — that is not the moment to seed it
-    return getStorageManager().getMacroStorage().listR()
-    .then(entryNodes => {
-      if (entryNodes && entryNodes.length > 0) return markSeeded()
+      if (hasUnmigratedLegacySeedMode(info, type)) {
+        log(`preserving legacy '${type}' macro deletion choice at '${identity}'`)
+        return markSeeded(true)
+      }
 
-      log(`seeding demo macros into '${type}' storage`)
-      return installFreshMacroSet().then(markSeeded)
+      log(`safely seeding missing bundled macros into '${identity}'`)
+      return store.dispatch(seedDefaultMacrosIfMissing(stores))
+        .then(() => markSeeded())
     })
   })
   .catch(e => {
-    log.warn(`could not seed '${type}' storage: ${e && e.message}`)
+    // Keep an actionable warning in the panel so a failed seed is
+    // distinguishable from an already-seeded path.
+    const reason = e && e.message ? String(e.message) : String(e || 'unknown error')
+    const warning = t('files.seedFailed', { type, reason })
+    log.warn(warning)
+    store.dispatch(addLog('warning', warning))
   })
 }
 
@@ -1398,72 +1440,92 @@ function checkXFileVersion () {
 }
 
 function bindStorageModeChanged () {
-  let first = true
+  // The XFile cache belongs to one extension page. The options page can save
+  // a new Home directory while this side panel/IDE still holds the old one.
+  // Refresh that cache before resolving the macro path, seeding or reloading.
+  const refreshXFileConfig = () => getXFile().getConfig()
+  const reloadAndSeed = (type) => refreshXFileConfig()
+    .then(() => ensureStorageModeSeeded(type))
+    .then(reloadResources)
 
   getStorageManager().on(StorageManagerEvent.StrategyTypeChanged, (type) => {
-    if (first) {
-      first = false
-      return
-    }
-
     try {
-      const p = (() => {
-        if (type === StorageStrategyType.XFile) {
-          return checkXFileVersion()
-        }
-
-        return Promise.resolve()
-      })()
-
-      p
-      // seed BEFORE reloading, so a backend selected for the first time
-      // shows its starter macros in the very first tree render
-      .then(() => ensureStorageModeSeeded(type))
-      .then(reloadResources)
-      .then(() => {
-        store.dispatch(Actions.selectInitialMacro(type))
-      })
+      const check = type === StorageStrategyType.XFile ? checkXFileVersion() : Promise.resolve()
+      check
+      // Refresh the per-page rootDir cache, then seed BEFORE reloading so a
+      // backend selected for the first time shows bundled macros immediately.
+      .then(() => reloadAndSeed(type))
+      .then(() => store.dispatch(Actions.selectInitialMacro(type)))
+      .catch(e => log.warn(`could not switch storage to '${type}': ${e && e.message}`))
     } catch (e) {
       log.warn(e)
     }
   })
 
-  getStorageManager().on(StorageManagerEvent.RootDirChanged, (type) => {
-    reloadResources()
+  getStorageManager().on(StorageManagerEvent.RootDirChanged, () => {
+    reloadAndSeed(getStorageManager().getCurrentStrategyType())
+      .catch(e => log.warn(`could not reload after XFile Home change: ${e && e.message}`))
   })
 
-  getStorageManager().on(StorageManagerEvent.ForceReload, (type) => {
-    reloadResources()
+  getStorageManager().on(StorageManagerEvent.ForceReload, () => {
+    reloadAndSeed(getStorageManager().getCurrentStrategyType())
+      .catch(e => log.warn(`could not reload storage: ${e && e.message}`))
   })
 
-  // Follow storage changes made in OTHER extension pages. The settings page
-  // (options.html) has its own StorageManager singleton whose events never
-  // leave that page — so a mode switch or "Reload files" there used to change
-  // nothing here (field report 2026-08-27). Two signals arrive through the
-  // persisted config instead:
-  // - config.storageMode changed: switch the LOCAL manager; that fires the
-  //   StrategyTypeChanged handler above (seed + reload + select macro).
-  // - config.storageReloadNonce bumped (requestCrossPageForceReload): turn it
-  //   into a local ForceReload.
+  // A stale configured macroDir silently falls back to the legacy folder in
+  // the factory (owner decision 2026-12-05: keep the app usable) — surface
+  // that in the panel log so the redirect is never invisible.
+  getStorageManager().on(StorageManagerEvent.MacroDirFallback, (configured, legacyPath) => {
+    store.dispatch(addLog('warning', t('files.macroDirFallbackWarning', { path: configured, legacy: legacyPath })))
+  })
+
+  // Follow config writes from Settings and other extension pages. Refresh the
+  // per-page XFile root BEFORE publishing macroDir to Redux; subscribers render
+  // synchronously and would otherwise resolve a new macroDir against the old root.
+  let configSyncQueue = Promise.resolve()
   storage.addListener((changes) => {
     const change = (changes || []).find(c => c.key === 'config')
     if (!change || !change.newValue) return
-    const oldCfg = change.oldValue || {}
 
-    const newMode = change.newValue.storageMode
-    if (newMode && newMode !== oldCfg.storageMode &&
-        newMode !== getStorageManager().getCurrentStrategyType()) {
-      try {
-        getStorageManager().setCurrentStrategyType(newMode)
-      } catch (e) {
-        log.warn('could not follow storage mode change from another page', e)
-      }
-    }
+    configSyncQueue = configSyncQueue.then(() => {
+      const oldCfg = change.oldValue || {}
+      const newMode = change.newValue.storageMode
+      const manager = getStorageManager()
+      const currentType = manager.getCurrentStrategyType()
+      const modeChanged = !!newMode && newMode !== oldCfg.storageMode && newMode !== currentType
+      const nonce = change.newValue.storageReloadNonce
+      const nonceChanged = !!nonce && nonce !== oldCfg.storageReloadNonce
+      const macroDirChanged = change.newValue.macroDir !== oldCfg.macroDir
+      const needsXFileRefresh = (modeChanged && newMode === StorageStrategyType.XFile) ||
+        (currentType === StorageStrategyType.XFile && (nonceChanged || macroDirChanged))
+      const refresh = needsXFileRefresh ? getXFile().getConfig() : Promise.resolve()
 
-    const nonce = change.newValue.storageReloadNonce
-    if (nonce && nonce !== oldCfg.storageReloadNonce) {
-      getStorageManager().emit(StorageManagerEvent.ForceReload)
-    }
+      return refresh.then(() => {
+        const current = store.getState().config || {}
+        const changedConfig = Object.keys(change.newValue).reduce((acc, key) => {
+          const nextValue = change.newValue[key]
+          const currentValue = current[key]
+          const changed = typeof nextValue === 'object' && nextValue !== null
+            ? JSON.stringify(nextValue) !== JSON.stringify(currentValue)
+            : nextValue !== currentValue
+          if (changed) acc[key] = nextValue
+          return acc
+        }, {})
+        if (Object.keys(changedConfig).length) {
+          store.dispatch(updateConfigFromStorage(changedConfig))
+        }
+
+        if (modeChanged) {
+          manager.setCurrentStrategyType(newMode)
+        } else if (nonceChanged || macroDirChanged) {
+          manager.emit(StorageManagerEvent.ForceReload)
+        }
+      })
+    }).catch(e => {
+      const warning = `could not sync storage configuration: ${e && e.message}`
+      log.warn(warning)
+      store.dispatch(addLog('warning', warning))
+    })
   })
 }
 
@@ -1514,8 +1576,9 @@ function init () {
   // covers the profile that STARTS in hard-drive mode (the mode is
   // persisted, so no StrategyTypeChanged fires on a later start)
   .then(() => ensureStorageModeSeeded(getStorageManager().getCurrentStrategyType()))
-  .then(() => {
-    reloadResources()
+  .then(() => reloadResources())
+  .catch((e) => {
+    log.warn('could not reload resources after startup seed', e)
   })
 
   setTimeout(() => {

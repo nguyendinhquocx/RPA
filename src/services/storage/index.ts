@@ -3,6 +3,7 @@ import storage from '../../common/storage'
 import { IWithLinkStorage } from './flat/storage'
 import { getBrowserFileSystemStandardStorage } from './std/browser_filesystem_storage'
 import { getNativeFileSystemStandardStorage } from './std/native_filesystem_storage'
+import { legacyMacroStorageLocation, resolveMacroStorageLocation } from './macro_path'
 import { singletonGetter, forestSlice } from '../../common/ts_utils'
 import { getXFile } from '../xmodules/xfile'
 import { Macro, fromJSONString, toJSONString, fromJsFileText, toJsFileText } from '../../common/convert_utils'
@@ -10,6 +11,10 @@ import { blobToDataURL } from '../../common/utils'
 import { StandardStorage, Entry, EntryNode, Content } from './std/standard_storage';
 import path from '@/common/lib/path';
 import { ReadFileType } from '@/common/filesystem'
+
+// Warn once per stale macroDir value: the factory runs on every list/read and
+// repeating the warning would drown the panel log.
+let lastMacroDirFallbackWarnedFor: string | null = null
 
 export enum StorageStrategyType {
   Browser = 'browser',
@@ -27,7 +32,10 @@ export enum StorageTarget {
 export enum StorageManagerEvent {
   StrategyTypeChanged = 'StrategyTypeChanged',
   RootDirChanged = 'RootDirChanged',
-  ForceReload = 'ForceReload'
+  ForceReload = 'ForceReload',
+  // emitted (once per stale macroDir value) when the factory falls back to
+  // the legacy folder — lets the UI surface a visible warning
+  MacroDirFallback = 'MacroDirFallback'
 }
 
 export interface IStorageManager {
@@ -180,6 +188,25 @@ export class StorageManager extends EventEmitter implements IStorageManager {
 
         switch (target) {
           case StorageTarget.Macro: {
+            // macroDir is shared with Ui.Vision for Desktop; without it, keep
+            // the legacy <rootDir>/macros location until Settings > XModules2
+            // saves the project-local <rootDir>/macro path.
+            // A configured macroDir that can't be resolved (XFile Home moved,
+            // folder removed) must NOT throw: render-path callers resolve
+            // storage synchronously, and a throw here blanks the whole window.
+            // Fall back to the legacy <rootDir>/macros folder instead.
+            let macroLocation
+            try {
+              macroLocation = resolveMacroStorageLocation(rootDir, this.getConfig?.()?.macroDir)
+            } catch (e) {
+              const configured = this.getConfig?.()?.macroDir
+              macroLocation = legacyMacroStorageLocation(rootDir)
+              if (lastMacroDirFallbackWarnedFor !== String(configured || '')) {
+                lastMacroDirFallbackWarnedFor = String(configured || '')
+                console.warn(`configured macro folder is not usable (${e && e.message}) — using the legacy <XFile home>/macros folder; re-save the folder in Settings > Desktop Automation (XModules2)`)
+                this.emit(StorageManagerEvent.MacroDirFallback, String(configured || ''), macroLocation.fullPath)
+              }
+            }
             // JS script macros (names ending in .js) live on disk as PLAIN
             // .js files — the file is the program, editable in any editor.
             // Classic macros stay .json, and legacy <name>.js.json files
@@ -188,8 +215,8 @@ export class StorageManager extends EventEmitter implements IStorageManager {
             const isJsFile = (p: string) => /\.js$/i.test(p)
 
             const storage = getNativeFileSystemStandardStorage({
-              rootDir,
-              baseDir: 'macros',
+              rootDir: macroLocation.rootDir,
+              baseDir: macroLocation.baseDir,
               extensions: ['json', 'js'],
               shouldKeepExt: false,
               listFilter: (entryNodes: EntryNode[]): Promise<EntryNode[]> => {

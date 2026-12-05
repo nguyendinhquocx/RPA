@@ -1383,9 +1383,28 @@ export function setEditorActiveTab (tab) {
   }
 }
 
+// Serialize bundled seeding across extension pages; sidebar, IDE and Settings
+// can all start together. Web Locks is available in the supported browsers.
+function withPreinstallLock (macroStorage, action) {
+  const locks = typeof navigator !== 'undefined' && navigator.locks
+  if (!locks || typeof locks.request !== 'function') return action()
+  const folder = macroStorage.dirPath('/')
+  const identity = macroStorage.isWin32Path()
+    ? folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    : folder.replace(/\/+$/, '')
+  return locks.request(`uivision-preinstall:${identity}`, { mode: 'exclusive' }, action)
+}
+
+// StandardStorage.fileExists() intentionally turns every stat error into
+// false. Seeding must distinguish a genuinely absent file from an I/O or
+// permission failure; call stat directly so rejected access errors stop the
+// seeder before any write.
+const fileExistsStrict = (fileStorage, filePath) => fileStorage.stat(filePath)
+  .then(entry => !!(entry && (entry.isFile || entry.isDirectory)))
+
 // write one { relativePath: macroJSON } map below the preinstall folder —
-// shared by preinstall() and restoreDemoMacros(); existing files with the
-// same path are overwritten, everything else in the tree is left alone
+// used only by the explicit Restore Demo action. Automatic seeding builds a
+// full read-only preflight plan first, then creates directories and writes.
 function writePreinstallMacroSet (preTcs) {
   if (!preTcs || !Object.keys(preTcs).length)  return Promise.resolve()
 
@@ -1415,11 +1434,8 @@ function writePreinstallMacroSet (preTcs) {
         const str   = JSON.stringify(preTcs[relativePath])
         const macro = fromJSONString(str, macroName)
 
-        // file mode migration: a JS demo now restores as a plain .js file —
-        // its pre-existing <name>.js.json envelope would live on next to it
-        // as a duplicate tree entry, so remove the legacy twin first.
-        // (Browser mode never gets here with a .js filePath: its storage
-        // appends .json to the resolved path.)
+        // Explicit Restore Demo may replace legacy .js.json envelopes with
+        // plain .js scripts; the safe startup path never deletes either file.
         const legacyTwin = /\.js$/i.test(filePath) ? `${filePath}.json` : null
         const removeLegacy = () => {
           if (!legacyTwin) return Promise.resolve()
@@ -1450,12 +1466,10 @@ function installPreinstallCsvs (dispatch) {
       const fileName  = parts[parts.length - 1]
 
       return loadCsv(url)
-      .then(text => {
-        return csvStorage.write(fileName, new Blob([text]))
-      })
+      .then(text => csvStorage.write(fileName, new Blob([text])))
     })
 
-    return Promise.resolve(ps)
+    return Promise.all(ps)
     // Note: delay needed for Firefox and slow Chrome
     .then(() => delay(() => {}, 3000))
     .then(() => {
@@ -1478,12 +1492,10 @@ function installPreinstallVisionImages (dispatch) {
       const fileName  = parts[parts.length - 1]
 
       return loadImage(url)
-      .then(blob => {
-        return visionStorage.write(fileName, blob)
-      })
+      .then(blob => visionStorage.write(fileName, blob))
     })
 
-    return Promise.resolve(ps)
+    return Promise.all(ps)
     // Note: delay needed for Firefox and slow Chrome
     .then(() => delay(() => {}, 3000))
     .then(() => {
@@ -1498,34 +1510,217 @@ function installPreinstallVisionImages (dispatch) {
 // (restoreDemoMacros below, dispatched by tryPreinstall in src/index.js) —
 // but that folder starts collapsed, so these root macros are what a new
 // user actually sees.
-export function installWelcomeMacro () {
-  return () => {
-    const macros = {
-      'A short welcome tour.js': {
-        CreationDate: '2026-07-29',
-        Commands: [],
-        Script: WELCOME_SCRIPT
-      },
-      // fullwidth ？ on purpose: the ASCII ? is illegal in Windows file
-      // names (macros are real files in hard-drive storage mode) and
-      // sanitizeFileName strips it
-      'Like Ui.Vision？Give us a star 🌟.js': {
-        CreationDate: '2026-07-29',
-        Commands: [],
-        Script: STAR_SCRIPT
-      }
+function getWelcomeMacroSet () {
+  const macros = {
+    'A short welcome tour.js': {
+      CreationDate: '2026-07-29',
+      Commands: [],
+      Script: WELCOME_SCRIPT
+    },
+    // fullwidth ？ on purpose: the ASCII ? is illegal in Windows file
+    // names (macros are real files in hard-drive storage mode) and
+    // sanitizeFileName strips it
+    'Like Ui.Vision？Give us a star 🌟.js': {
+      CreationDate: '2026-07-29',
+      Commands: [],
+      Script: STAR_SCRIPT
     }
-    // The cat demo draws with trusted CDP input (uiv.browser.*), which only
-    // Chrome/Edge have — on Firefox the script can only show its "needs
-    // Chrome or Edge" banner and exit, so Firefox installs don't get it
-    if (!Ext.isFirefox()) {
-      macros['Draw a cat🐱.js'] = {
-        CreationDate: '2026-07-30',
-        Commands: [],
-        Script: CAT_SCRIPT
-      }
+  }
+  // The cat demo draws with trusted CDP input (uiv.browser.*), which only
+  // Chrome/Edge have — on Firefox the script can only show its "needs
+  // Chrome or Edge" banner and exit, so Firefox installs don't get it
+  if (!Ext.isFirefox()) {
+    macros['Draw a cat🐱.js'] = {
+      CreationDate: '2026-07-30',
+      Commands: [],
+      Script: CAT_SCRIPT
     }
-    return writePreinstallMacroSet(macros)
+  }
+  return macros
+}
+
+function makeMacroSeedTasks (preTcs, macroStorage) {
+  const path = macroStorage.getPathLib()
+  return Object.keys(preTcs || {}).map(relativePath => {
+    const macroName = path.basename(relativePath)
+    const filePath = macroStorage.filePath(path.join(config.preinstall.macroFolder, relativePath))
+    const macro = fromJSONString(JSON.stringify(preTcs[relativePath]), macroName)
+    const legacyTwin = /\.js$/i.test(filePath) ? `${filePath}.json` : null
+
+    return {
+      kind: 'macro',
+      storage: macroStorage,
+      filePath,
+      legacyTwin,
+      directory: path.join(config.preinstall.macroFolder, path.dirname(relativePath)),
+      load: () => Promise.resolve(macro),
+      write: content => macroStorage.write(filePath, content)
+    }
+  })
+}
+
+function makeAssetSeedTasks (list, fileStorage, kind, load, wrap = value => value) {
+  return list.map(url => {
+    const parts = url.split('/')
+    const fileName = parts[parts.length - 1]
+    return {
+      kind,
+      storage: fileStorage,
+      filePath: fileName,
+      directory: '/',
+      load: () => Promise.resolve().then(() => load(url)).then(wrap),
+      write: content => fileStorage.write(fileName, content)
+    }
+  })
+}
+
+function createSeedDirectoryProbe () {
+  const byStorage = new Map()
+  return (fileStorage, directory) => {
+    let byDirectory = byStorage.get(fileStorage)
+    if (!byDirectory) {
+      byDirectory = new Map()
+      byStorage.set(fileStorage, byDirectory)
+    }
+
+    const path = directory || '/'
+    if (!byDirectory.has(path)) {
+      const check = fileStorage.stat(path, true)
+        .then(entry => {
+          const exists = !!(entry && entry.isDirectory)
+          if (process.env.NODE_ENV !== 'production') log(`preinstall directory ${path}: ${exists ? 'exists' : 'missing'}`)
+          return exists
+        })
+        .catch(e => {
+          if (process.env.NODE_ENV !== 'production') log.warn('preinstall directory preflight failed', path, e)
+          throw e
+        })
+      byDirectory.set(path, check)
+    }
+    return byDirectory.get(path)
+  }
+}
+
+// Complete every strict stat before loading missing bundled assets or creating
+// directories. Probe each parent first: a genuinely absent base directory means
+// its files are missing, while transport/metadata errors still reject. Native
+// host stat calls are serialized; no writes start until every stat and load ends.
+function preflightSeedTasks (tasks) {
+  const hasDirectory = createSeedDirectoryProbe()
+  const check = task => hasDirectory(task.storage, task.directory).then(directoryExists => {
+    if (!directoryExists) return { task, shouldWrite: true }
+    return fileExistsStrict(task.storage, task.filePath).then(exists => {
+      if (exists) return { task, shouldWrite: false }
+      if (!task.legacyTwin) return { task, shouldWrite: true }
+      return fileExistsStrict(task.storage, task.legacyTwin)
+        .then(hasLegacyTwin => ({ task, shouldWrite: !hasLegacyTwin }))
+    })
+  })
+
+  return flow(...tasks.map(task => () => check(task)))
+    .then(plan => {
+      if (process.env.NODE_ENV !== 'production') log(`preinstall strict stats complete: ${plan.filter(item => item.shouldWrite).length}/${plan.length} missing`)
+      return Promise.all(plan.map(item => (
+        item.shouldWrite
+          ? item.task.load().then(content => ({ ...item, content }))
+          : item
+      )))
+    })
+    .then(plan => {
+      if (process.env.NODE_ENV !== 'production') log('preinstall missing asset reads complete')
+      return plan
+    })
+}
+
+// Recheck the write candidates as one read-only batch immediately before apply.
+// This narrows the race with a user saving a same-named file during asset loads;
+// any stat failure still rejects before any directory/file write.
+function recheckSeedPlan (plan) {
+  const hasDirectory = createSeedDirectoryProbe()
+  return flow(...plan.map(item => () => {
+    if (!item.shouldWrite) return Promise.resolve(item)
+    return hasDirectory(item.task.storage, item.task.directory).then(directoryExists => {
+      if (!directoryExists) return item
+      return fileExistsStrict(item.task.storage, item.task.filePath).then(exists => {
+        if (exists) return { ...item, shouldWrite: false }
+        if (!item.task.legacyTwin) return item
+        return fileExistsStrict(item.task.storage, item.task.legacyTwin)
+          .then(hasLegacyTwin => hasLegacyTwin ? { ...item, shouldWrite: false } : item)
+      })
+    })
+  }))
+}
+
+function applyPreinstallSeedPlan (plan, dispatch, macroStorage, csvStorage, visionStorage) {
+  return recheckSeedPlan(plan).then(checkedPlan => {
+    const toWrite = checkedPlan.filter(item => item.shouldWrite)
+    const macroDirs = uniqueStrings(...toWrite
+      .filter(item => item.task.kind === 'macro')
+      .map(item => item.task.directory))
+    const hasCsv = PREINSTALL_CSV_LIST.length > 0
+    const hasVision = PREINSTALL_VISION_LIST.length > 0
+    const writesAssets = toWrite.some(item => item.task.kind === 'csv' || item.task.kind === 'vision')
+    if (process.env.NODE_ENV !== 'production') log(`preinstall apply ${toWrite.length} writes (${macroDirs.length} macro dirs)`)
+    const prepare = [
+      ...macroDirs.map(dirPath => () => macroStorage.ensureDirectory(dirPath)),
+      ...(toWrite.some(item => item.task.kind === 'csv') ? [() => csvStorage.ensureDir()] : []),
+      ...(toWrite.some(item => item.task.kind === 'vision') ? [() => visionStorage.ensureDir()] : [])
+    ]
+
+    // Last-chance no-clobber: re-stat each file immediately before its own
+    // write. A writer that appeared after the batch recheck (pCloud sync, an
+    // external editor, another page) is skipped instead of overwritten. Web
+    // Locks only coordinate extension pages, so this per-file stat is the
+    // strongest guarantee the native transport offers without a
+    // create-if-absent op; the residual window is the ms between stat and
+    // write, accepted by the owner (2026-12-05).
+    let skippedLateWriters = 0
+    return flow(
+      ...prepare,
+      ...toWrite.map(item => () => fileExistsStrict(item.task.storage, item.task.filePath)
+        .then(exists => {
+          if (exists) {
+            skippedLateWriters += 1
+            return undefined
+          }
+          return item.task.write(item.content)
+        }))
+    )
+      .then(() => {
+        if (process.env.NODE_ENV !== 'production') {
+          log(`preinstall writes complete (skipped ${skippedLateWriters} late-appearing file(s))`)
+        }
+        return writesAssets ? delay(() => {}, 3000) : undefined
+      })
+      .then(() => {
+        if (hasCsv) dispatch(listCSV())
+        if (hasVision) dispatch(listVisions())
+      })
+  })
+}
+
+// Startup/reinstall/storage-mode seeding: preflight every bundled macro and
+// asset first, then add only missing files. Restore Demo remains separate.
+// `stores` (optional) pins the exact macro/csv/vision backends to seed into;
+// without it the CURRENT strategy is used (single-call sites like tryPreinstall
+// where a concurrent switch is not a concern). ensureStorageModeSeeded always
+// passes captured stores so a concurrent mode switch can never split files and
+// markers across backends (Terra review A4, 2026-12-05).
+export function seedDefaultMacrosIfMissing (stores) {
+  return (dispatch) => {
+    const storageManager = getStorageManager()
+    const macroStorage = (stores && stores.macroStorage) || storageManager.getMacroStorage()
+    const csvStorage = (stores && stores.csvStorage) || storageManager.getCSVStorage()
+    const visionStorage = (stores && stores.visionStorage) || storageManager.getVisionStorage()
+    const tasks = [
+      ...makeMacroSeedTasks(getWelcomeMacroSet(), macroStorage),
+      ...makeMacroSeedTasks(JS_PREINSTALL, macroStorage),
+      ...makeAssetSeedTasks(PREINSTALL_CSV_LIST, csvStorage, 'csv', loadCsv, text => new Blob([text])),
+      ...makeAssetSeedTasks(PREINSTALL_VISION_LIST, visionStorage, 'vision', loadImage)
+    ]
+
+    return withPreinstallLock(macroStorage, () => preflightSeedTasks(tasks)
+      .then(plan => applyPreinstallSeedPlan(plan, dispatch, macroStorage, csvStorage, visionStorage)))
   }
 }
 
@@ -1549,24 +1744,26 @@ export function restoreDemoMacros (kind /* 'js' | 'classic' */) {
   // caller's .catch as a rejection — thrown bare, it bypassed the button's
   // error handler and the restore died with no message at all.
   return (dispatch) => Promise.resolve().then(() => {
-    log('PREINSTALL_CSV_LIST', PREINSTALL_CSV_LIST)
-    log('PREINSTALL_VISION_LIST', PREINSTALL_VISION_LIST)
+    const macroStorage = getStorageManager().getMacroStorage()
+    return withPreinstallLock(macroStorage, () => {
+      log('PREINSTALL_CSV_LIST', PREINSTALL_CSV_LIST)
+      log('PREINSTALL_VISION_LIST', PREINSTALL_VISION_LIST)
 
-    const removeDemoFolder = () => {
-      const macroStorage = getStorageManager().getMacroStorage()
-      const p = macroStorage.getPathLib()
-      const root = p.join(
-        config.preinstall.macroFolder,
-        kind === 'classic' ? PREINSTALL_CLASSIC_ROOT_FOLDER : PREINSTALL_ROOT_FOLDER
-      )
-      // an absent folder (fresh install) is not an error — nothing to delete
-      return macroStorage.removeDirectory(root).catch(() => undefined)
-    }
+      const removeDemoFolder = () => {
+        const p = macroStorage.getPathLib()
+        const root = p.join(
+          config.preinstall.macroFolder,
+          kind === 'classic' ? PREINSTALL_CLASSIC_ROOT_FOLDER : PREINSTALL_ROOT_FOLDER
+        )
+        // an absent folder (fresh install) is not an error — nothing to delete
+        return macroStorage.removeDirectory(root).catch(() => undefined)
+      }
 
-    return removeDemoFolder().then(() => Promise.all([
-      writePreinstallMacroSet(kind === 'classic' ? CLASSIC_PREINSTALL : JS_PREINSTALL),
-      installPreinstallCsvs(dispatch),
-      installPreinstallVisionImages(dispatch)
-    ]))
+      return removeDemoFolder().then(() => Promise.all([
+        writePreinstallMacroSet(kind === 'classic' ? CLASSIC_PREINSTALL : JS_PREINSTALL),
+        installPreinstallCsvs(dispatch),
+        installPreinstallVisionImages(dispatch)
+      ]))
+    })
   })
 }

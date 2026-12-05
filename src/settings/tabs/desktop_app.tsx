@@ -17,6 +17,7 @@ import HardDriveHint from './hard_drive_hint'
 import { t } from '@/i18n'
 import { isMac } from '@/common/ts_utils'
 import { pullSharedSettings, SyncResult } from '@/services/shared_settings'
+import { legacyMacroStorageLocation, resolveMacroDirectory } from '@/services/storage/macro_path'
 import { probeXModules2 } from '@/services/xmodules2/routing'
 
 interface Props {
@@ -92,12 +93,18 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
   // the app listens on the MCP bridge port + 1 (Settings > AI); no field of its own
   port = () => desktopAppPort(this.props.config)
 
-  // the extension's home folder (Settings > Desktop Automation > Setup): its macros subfolder
-  // is where hard-drive storage keeps .js macros
+  // The exact directory shown here is the same resolver used by XFile storage
+  // and the Desktop helper's path comparison. When the configured macroDir
+  // can't be resolved, show the legacy folder the factory actually falls
+  // back to — an empty field would hide the mismatch from the user.
   homeMacroDir = () => {
     const root = this.state.xfileRootDir
     if (!root) return ''
-    return root.replace(/[\\/]+$/, '') + (root.indexOf('\\') >= 0 ? '\\macros' : '/macros')
+    try {
+      return resolveMacroDirectory(root, this.props.config.macroDir)
+    } catch (e) {
+      try { return legacyMacroStorageLocation(root).fullPath } catch (e2) { return '' }
+    }
   }
 
   onStatus = (st: DesktopAppStatus) => { this.setState({ status: st }) }
