@@ -70,7 +70,15 @@ const renderBlock = (block: DocBlock, idx: number) => {
 export default class DocsTab extends React.Component {
   scrollTo = (sectionId: string) => {
     const el = document.getElementById('docs-' + sectionId)
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (!el) return
+    // the mini nav wraps to 2+ rows on narrow windows — measure it instead of
+    // trusting a fixed scroll-margin (reviewer F3 2026-12-05). NOTE: instant
+    // scroll on purpose — behavior:'smooth' never completes when the browser
+    // window is unfocused/CDP-attached (UAT probe 2026-12-05: smooth hung the
+    // evaluate and scrolled 0px; instant lands exactly on the margin).
+    const nav = el.closest('.docs-tab')?.querySelector('.docs-nav-mini') as HTMLElement | null
+    if (nav) el.style.scrollMarginTop = `${Math.round(nav.getBoundingClientRect().height) + 12}px`
+    el.scrollIntoView({ block: 'start' })
   }
 
   render () {

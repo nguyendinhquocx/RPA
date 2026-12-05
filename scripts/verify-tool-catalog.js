@@ -53,6 +53,12 @@ function extractBridgeTools (code) {
   const ast = parse(code, BRIDGE_PATH)
   const defs = []
   const pushed = []
+  // aliasTargets: pushed alias name -> bridge-side target it aliases. The
+  // bridge creates get_page by spreading TOOLS.find(t => t.name === '<def>')
+  // then remapping the name — capture that target (reviewer F1 2026-12-05:
+  // set-equality alone cannot see an alias silently re-pointed elsewhere).
+  const aliasTargets = Object.create(null)
+  let lastFindTarget = null
   traverse(ast, {
     VariableDeclaration (p) {
       for (const d of p.node.declarations) {
@@ -67,20 +73,41 @@ function extractBridgeTools (code) {
     },
     CallExpression (p) {
       const c = p.node.callee
-      if (
-        c && c.type === 'MemberExpression' && !c.computed &&
-        c.object && c.object.type === 'Identifier' && c.object.name === 'TOOLS' &&
-        c.property && c.property.name === 'push'
-      ) {
+      if (c && c.type === 'MemberExpression' && !c.computed &&
+          c.object && c.object.type === 'Identifier' && c.object.name === 'TOOLS' &&
+          c.property && c.property.name === 'find') {
+        lastFindTarget = null
+        for (const a of p.node.arguments) {
+          if (a.type !== 'ArrowFunctionExpression') continue
+          let found = null
+          const walk = (n) => {
+            if (found || !n || typeof n !== 'object') return
+            if (n.type === 'BinaryExpression' && n.operator === '===' &&
+                n.left && n.left.type === 'MemberExpression' && n.left.property && n.left.property.name === 'name' &&
+                n.right && n.right.type === 'StringLiteral') { found = n.right.value; return }
+            for (const k of ['left', 'right', 'argument', 'body']) walk(n[k])
+            if (Array.isArray(n.body)) for (const s of n.body) walk(s)
+          }
+          walk(a.body)
+          if (found) lastFindTarget = found
+        }
+        return
+      }
+      if (c && c.type === 'MemberExpression' && !c.computed &&
+          c.object && c.object.type === 'Identifier' && c.object.name === 'TOOLS' &&
+          c.property && c.property.name === 'push') {
         for (const a of p.node.arguments) {
           if (a.type !== 'ObjectExpression') continue
           const name = stringProp(a, 'name')
-          if (name) pushed.push(name)
+          if (name) {
+            pushed.push(name)
+            if (lastFindTarget) aliasTargets[name] = lastFindTarget
+          }
         }
       }
     }
   })
-  return { defs, pushed }
+  return { defs, pushed, aliasTargets }
 }
 
 // catalog: every TOOL_CATALOG entry's name + optional aliasOf
@@ -134,11 +161,17 @@ function main () {
   if (missing.length) errors.push(`missing from catalog (in bridge, not projected): ${missing.join(', ')}`)
   if (extra.length) errors.push(`extra in catalog (not in bridge): ${extra.join(', ')}`)
 
-  // alias consistency: every catalog alias must point at a real bridge def
+  // alias consistency: every catalog alias must point at a real bridge def,
+  // AND at the same target the bridge itself aliases (F1 2026-12-05 — a
+  // silently re-pointed alias must fail the gate, not pass on name equality)
   const defNames = new Set(bridge.defs)
   for (const e of catalog) {
     if (e.aliasOf && !defNames.has(e.aliasOf)) {
       errors.push(`catalog alias ${e.name} points at unknown def "${e.aliasOf}"`)
+    }
+    const bridgeTarget = bridge.aliasTargets[e.name]
+    if (bridgeTarget && e.aliasOf && bridgeTarget !== e.aliasOf) {
+      errors.push(`catalog alias ${e.name} aliasOf="${e.aliasOf}" but bridge aliases it to "${bridgeTarget}"`)
     }
   }
 

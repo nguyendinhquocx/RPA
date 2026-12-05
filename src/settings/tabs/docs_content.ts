@@ -35,7 +35,7 @@ export const DOC_SECTIONS: DocSection[] = [
     heading: 'Bắt đầu trong 5 phút',
     syncWith: ['src/config/preinstall_js_scripts.js', 'src/services/storage/macro_path.ts', 'src/settings/tabs/replay.tsx'],
     blocks: [
-      { t: 'p', text: 'Mục đích của section này: trong 5 phút bạn mở được công cụ, chạy một demo có sẵn và tạo macro đầu tiên của mình. Không cần cài thêm gì, không cần biết code.' },
+      { t: 'p', text: 'Mục đích của section này: trong 5 phút bạn mở được công cụ, chạy một demo có sẵn và tạo macro đầu tiên của mình. Macro = kịch bản các bước máy tự làm theo (mở trang nào, bấm đâu, điền gì) — bạn ghi một lần, chạy lại bao lần tùy thích. Không cần cài thêm gì, không cần biết code.' },
       { t: 'ol', steps: [
         'Mở Side Panel: bấm biểu tượng RPA trên thanh công cụ trình duyệt. Panel mở bên phải, có 4 tab: Tệp, Macro, AI Chat, Dữ liệu.',
         'Chạy demo đầu tiên: ở tab Macro, mở rộng nhánh "Demo and QA Test Scripts" → "Browser Core" → chọn "A short welcome tour.js" → bấm nút Chạy. Dấu hiệu thành công: panel chuyển sang trạng thái Hoàn tất và trang web nhận thao tác theo từng bước demo.',
@@ -56,8 +56,8 @@ export const DOC_SECTIONS: DocSection[] = [
       { t: 'h', heading: 'Ba bộ phận' },
       { t: 'ul', bullets: [
         'Extension trong trình duyệt (phần bạn đang cài): Side Panel để bấm nút và xem log, Dashboard mở theo tab, Settings để cấu hình. Mọi thao tác trên trang web chạy từ đây.',
-        'Native app XModules2 (cần cài riêng để tự động hoá ngoài trang web): Desktop Automation module cho phép bấm/gõ thật bằng chuột bàn phím hệ điều hành, chụp màn hình desktop, OCR, đọc ghi tệp. Chỉ cài khi bạn cần tự động hoá cái nằm ngoài trang web — thanh công cụ trình duyệt, hộp thoại hệ thống, app khác.',
-        'Cầu nối MCP (tuỳ chọn): một tiến trình nhỏ cho agent ngoài (Pi, Claude Code…) điều khiển extension qua chuẩn MCP, mặc định nghe ở cổng 50888 trên máy bạn; nhiều client nối cùng lúc được.'
+        'Native app XModules2 (cần cài riêng để tự động hoá ngoài trang web): Desktop Automation module cho phép bấm/gõ thật bằng chuột bàn phím hệ điều hành, chụp màn hình desktop, OCR (đọc chữ trong ảnh — ví dụ đọc mã đơn hàng trên ảnh chụp biên lai), đọc ghi tệp. Chỉ cài khi bạn cần tự động hoá cái nằm ngoài trang web — thanh công cụ trình duyệt, hộp thoại hệ thống, app khác.',
+        'Cầu nối MCP (tuỳ chọn): một tiến trình nhỏ cho agent ngoài (Pi, Claude Code…) điều khiển extension qua chuẩn MCP, mặc định nghe ở cổng 50888 trên máy bạn; nhiều client nối cùng lúc được. Ví dụ đời thực: bạn bảo Pi “mở trang tin tức và lấy tiêu đề bài đầu tiên” — Pi gọi tool, extension thực hiện ngay trong trình duyệt của bạn.'
       ] },
       { t: 'h', heading: 'Ai làm gì' },
       { t: 'ul', bullets: [
@@ -182,7 +182,7 @@ export const DOC_SECTIONS: DocSection[] = [
       { t: 'code', codeText: 'Ví dụ đăng ký trong mcp.json (đổi đường dẫn theo máy bạn):\n{\n  "mcpServers": {\n    "uivision": {\n      "command": "node",\n      "args": ["D:\\\\duong-dan\\\\RPA\\\\mcp\\\\uivision-mcp-bridge.js"]\n    }\n  }\n}' },
       { t: 'note', noteText: 'Token xác thực chỉ là phương án dự phòng khi cấu hình yêu cầu: nó được in ra khi chạy lệnh setup, hoặc nằm trong file .uivision_mcp_token ở thư mục home. Đừng dán token thật vào ví dụ, log hay tin nhắn công khai.' },
       { t: 'h', heading: 'Agent làm được gì — danh sách tool' },
-      { t: 'p', text: 'Bảng dưới sinh từ TOOL_CATALOG — bản projection danh sách tool của bridge. Thêm/bớt tool ở bridge thì bảng này cập nhật theo cùng PR (script kiểm tự động).' },
+      { t: 'p', text: 'Bảng dưới sinh từ TOOL_CATALOG — bản liệt kê lấy từ danh sách tool của bridge (đồng bộ tự động khi bridge thêm/bớt tool, có script kiểm). Thêm/bớt tool ở bridge thì bảng này cập nhật theo cùng PR.' },
       { t: 'tools' },
       { t: 'p', text: 'Luồng chính để hình dung: bridge_status kiểm kết nối → list_macros xem có gì → get_authoring_guide đọc API trước khi viết macro đầu → create_macro/run_macro làm việc → screenshot/browser_snapshot nhìn trang khi cần.' }
     ]
@@ -227,6 +227,12 @@ export const DOC_SECTIONS: DocSection[] = [
         'Không có DOM nhưng nhìn thấy được (nút vẽ bằng canvas, icon trong trang) → vision: tìm ảnh mẫu. Chụp ảnh mẫu bằng tool save_element_image (MCP) hoặc lưu tay theo docs gốc, rồi uiv.findImage(\'ten.png\').',
         'Cần đọc chữ từ ảnh/canvas/desktop → OCR. Chọn engine ở Settings > OCR; xem overlay để biết OCR thấy gì.',
         'Thao tác ngoài trang web (thanh công cụ, hộp thoại hệ thống, app khác) → desktop input qua XModules2: lệnh XClick/XType bảng Classic hoặc uiv.desktop.* trong JS.'
+      ] },
+      { t: 'h', heading: 'Muốn bấm nút không có locator — ví dụ từng bước' },
+      { t: 'ol', steps: [
+        'Chụp ảnh mẫu nút đó: dùng tool save_element_image (qua MCP) hoặc chụp tay và lưu file vào Vision store (thư mục Vision trong home).',
+        'Trong macro JS, tìm theo ảnh: const hit = uiv.findImage(\'nut.png\') — dấu hiệu thành công: tìm thấy và log in toạ độ khớp.',
+        'Bấm vào vị trí tìm được: uiv.browser.click(hit) — dấu hiệu thành công: nút được bấm thật, log hiện lệnh tìm-ảnh đã chạy.'
       ] },
       { t: 'h', heading: 'Screenshot scope và zoom' },
       { t: 'ul', bullets: [
@@ -286,6 +292,7 @@ export const DOC_SECTIONS: DocSection[] = [
       { t: 'ul', bullets: [
         'Triệu chứng: lỗi E332 khi ghi tệp macro, hoặc thấy cảnh báo fallback trong log.',
         'E332 nghĩa là: chế độ ổ cứng đã chọn nhưng chưa có thư mục home — vào Settings > Desktop > Thiết lập (XModules2), đặt Thư mục home và Lưu.',
+        'Đọc kỹ chữ sau mã E332 trong log để phân biệt: nếu là “no tab to play in” thì là lỗi khác — macro không còn tab để thao tác (tab bị đóng giữa chừng), mở lại trang rồi chạy lại; còn lỗi thiếu thư mục home thì làm theo bước trên.',
         'Cảnh báo fallback: đường dẫn macroDir cấu hình không resolve được (home dời chỗ) — extension tự dùng <home>\\macros và ghi warning; xem log để biết đường dẫn nào hỏng, sửa lại trong Settings.',
         'Dấu hiệu hết: macro mới lưu xuất hiện ở thư mục mong đợi trên đĩa.'
       ] },
@@ -293,7 +300,8 @@ export const DOC_SECTIONS: DocSection[] = [
       { t: 'ul', bullets: [
         'Không có một con số chung — timeout chia theo loại: tải trang mới (!TIMEOUT_PAGELOAD, lấy từ cấu hình; trống thì ~60 giây), chờ phần tử (!TIMEOUT_WAIT), tổng thời gian cả macro (!TIMEOUT_MACRO), tải một file (!TIMEOUT_DOWNLOAD).',
         'Sửa ở Settings > Nâng cao > Replay: tăng đúng loại đang timeout, đừng tăng tất cả.',
-        'Macro vẫn timeout đúng loại đã tăng: xem log dòng cuối — thường là phần tử không bao giờ xuất hiện (sai locator) chứ không phải chờ chưa đủ lâu.'
+        'Macro vẫn timeout đúng loại đã tăng: xem log dòng cuối — thường là phần tử không bao giờ xuất hiện (sai locator) chứ không phải chờ chưa đủ lâu.',
+        'Dấu hiệu hết: macro chạy qua đúng bước vốn timeout mà không dừng, log hiện bước kế tiếp.'
       ] },
       { t: 'h', heading: 'Panel trắng / extension lạ sau khi build' },
       { t: 'ul', bullets: [
