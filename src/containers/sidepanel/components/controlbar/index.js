@@ -15,11 +15,10 @@ import * as actions from '@/actions'
 import * as C from '@/common/constant'
 import { getStorageManager } from '@/services/storage'
 import { getState, updateState } from '@/ext/common/global_state'
-import { getPlayTab, openSettings, showPanelWindow } from '@/ext/common/tab'
+import { getReusablePlayTab, openSettings, showPanelWindow } from '@/ext/common/tab'
 import { getPlayer, Player } from '@/common/player'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import { range, setIn, updateIn, compose, cn } from '@/common/utils'
-import { getActiveNonExtensionTab, getActiveWebTab } from '@/common/tab_utils'
 import { ensureAllUrlsPermission } from '@/common/firefox_permission'
 import { isScriptPaused, isScriptRunning, onScriptEvent, pauseScript, resumeScript, runScript, stopScript } from '@/modules/script_runner'
 import { t } from '@/i18n'
@@ -144,20 +143,11 @@ class Controls extends React.Component {
     const bwindowId = state.tabIds.bwindowId;
     const wTab = bwindowId != '' ? await this.checkWindowisOpen(bwindowId) : '';
 
-    // Target the focused window's active web tab. A bare query({active:true})
-    // returns one active tab per window in window order — with the IDE window
-    // or an unrelated window around, tabs[0] could be the wrong window's tab
-    // or an extension page, poisoning tabIds.toPlay for the whole run.
-    let tab = wTab != '' ? wTab : await getActiveWebTab()
-    if (!tab) {
-      tab = await getPlayTab().catch(() => null)
-    }
-    // Nothing but the new tab page open (freshly started browser): starting
-    // was refused here, so Play did nothing and said nothing. Hand the player
-    // the active tab as-is instead — `open` navigates it.
-    if (!tab) {
-      tab = await getActiveNonExtensionTab()
-    }
+    // Macros run in their own dedicated play tab — never over the tab the
+    // user is reading (owner decision 2026-12-05). Reuse the play tab when it
+    // exists; getReusablePlayTab opens a fresh one (and anchors
+    // toPlay/firstPlay) when it doesn't. An explicit wTab still wins.
+    let tab = wTab != '' ? wTab : await getReusablePlayTab()
     if (!tab) return
 
     // seed the whole play-tab anchor set: firstPlay is the base for relative

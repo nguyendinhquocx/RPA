@@ -21,6 +21,10 @@ export type ExtensionState = {
     lastPlay: number | null;
     firstPlay: number | null;
     toPlay: number | null;
+    // tab the PLAYER itself opened for playback — reuse requires this
+    // provenance so a legacy persisted toPlay (old active-tab retargeting)
+    // can never be mistaken for the dedicated play tab
+    ownedPlayTabId: number | null;
     panel: number | null;
     lastPanelWindow: number | null;
   };
@@ -38,6 +42,7 @@ const defaultState: ExtensionState = {
     lastPlay: null,
     firstPlay: null,
     toPlay: null,
+    ownedPlayTabId: null,
     panel: null,
     lastPanelWindow: null
   },

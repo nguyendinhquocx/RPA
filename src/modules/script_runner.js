@@ -20,7 +20,7 @@ import Interpreter from '@/common/vendor/js-interpreter'
 import Ext from '@/common/web_extension'
 import config from '@/config'
 import { getState as getGlobalState, updateState } from '@/ext/common/global_state'
-import { getPlayTab } from '@/ext/common/tab'
+import { getPlayTab, getReusablePlayTab } from '@/ext/common/tab'
 import { activateTab } from '@/common/tab_utils'
 import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
 // side-effect import: initializes the OCR command counter singleton that
@@ -1561,6 +1561,10 @@ function currentScriptLine (interp) {
 
 // never target an extension page (e.g. the side panel opened as a tab)
 const isWebTab = (t) => t && !/^(chrome|moz|edge)-extension:|^(chrome|about|edge):/.test(t.url || '')
+// the dedicated play tab may legitimately start at about:blank — the first
+// open/goto navigates it — so blank counts as usable, other about:/chrome
+// pages do not
+const isPlayableStartTab = (t) => isWebTab(t) || /^about:blank($|\?|#)/.test((t && t.url) || '')
 
 // The script's pinned tab for this run. Re-resolving "the active tab" per
 // command made scripts silently follow whatever became active between
@@ -1687,74 +1691,30 @@ async function getTargetTab (opts) {
   let lostPinReason = null
   if (scriptTabId !== null) {
     const pinned = await Ext.tabs.get(scriptTabId).catch(() => null)
-    if (isWebTab(pinned)) {
+    if (isPlayableStartTab(pinned)) {
       if (pendingTabPickNotice && !tabFree) {
         store.dispatch(act.addLog(pendingTabPickNotice.level, pendingTabPickNotice.msg))
         pendingTabPickNotice = null
       }
       return pinned
     }
-    // re-resolve below — and SAY so: the fallback lands on the focused
-    // window's active tab, i.e. whatever the user is looking at, and a run
-    // that silently switches tabs mid-flight is a debugging trap
+    // re-resolve below — and SAY so: a run that silently switches tabs
+    // mid-flight is a debugging trap
     lostPinReason = pinned ? 'previous pinned tab left the web (browser-internal page)' : 'previous pinned tab was closed'
     scriptTabId = null
   }
 
-  // prefer the focused window's active tab (query without lastFocusedWindow
-  // returns one active tab per window, in window order — not recency)
-  let tab = null
-  const focusedActiveRaw = await Ext.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => [])
-  const focusedActive = focusedActiveRaw.filter(isWebTab)
-  if (focusedActive.length) tab = focusedActive[0]
-
-  if (!tab) {
-    const activeTabs = (await Ext.tabs.query({ active: true })).filter(isWebTab)
-    tab = activeTabs.length ? activeTabs[0] : null
-  }
-  if (!tab) {
-    tab = await getPlayTab().catch(() => null)
-    if (!isWebTab(tab)) tab = null
-  }
-  if (!tab) {
-    const all = (await Ext.tabs.query({})).filter(isWebTab)
-    tab = all.length ? all[0] : null
+  // JS macros run in their own dedicated play tab (owner decision
+  // 2026-12-05): reuse the player's tab, or open a fresh about:blank one —
+  // never take over whatever tab the user is currently reading.
+  const tab = await getReusablePlayTab()
+  if (!isPlayableStartTab(tab)) {
+    throw new Error('E902: could not open a dedicated play tab for this script')
   }
 
-  if (tab) {
-    scriptTabId = tab.id
-    if (lostPinReason) {
-      store.dispatch(act.addLog('info', `script tab → #${(tab.index || 0) + 1} "${(tab.title || tab.url || '').slice(0, 50)}" (${lostPinReason})`))
-    } else if (!focusedActive.length) {
-      // The tab the user is LOOKING AT is unusable (a browser/extension page,
-      // or no focused window at all), so the run plays a tab they may not see
-      // — possibly in an unfocused window, where pages even load invisibly.
-      // Field data (OPEN-ISSUES #11) shows this silent fallback reads as
-      // "the macro does nothing", so name the tab out loud, once per pin.
-      const looking = focusedActiveRaw[0]
-      const ownPage = looking && (looking.url || '').startsWith(Ext.runtime.getURL(''))
-      const target = `the macro plays tab "${(tab.title || tab.url || '').slice(0, 50)}"${tab.active ? '' : ' (background)'}`
-      let notice
-      if (ownPage) {
-        // run started from our own IDE window / panel / settings page — the
-        // fallback IS the designed behavior, just say which tab was picked
-        notice = { level: 'info', msg: `${target}.` }
-      } else {
-        const from = looking ? `the current tab is a browser page (${(looking.url || '').slice(0, 40)})` : 'no browser window has focus'
-        notice = {
-          level: 'warning',
-          msg: `${from} — ${target} instead. Bring that tab to front to watch the run.`
-        }
-      }
-      if (tabFree) {
-        // this command never touches the tab (desktop scope, store/echo…) —
-        // park the notice for the first command that does; a desktop-only
-        // macro then never emits it at all
-        pendingTabPickNotice = notice
-      } else {
-        store.dispatch(act.addLog(notice.level, notice.msg))
-      }
-    }
+  scriptTabId = tab.id
+  if (lostPinReason) {
+    store.dispatch(act.addLog('info', `previous play tab unavailable (${lostPinReason}) — reopened the dedicated play tab`))
   }
   return tab
 }

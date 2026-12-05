@@ -361,6 +361,36 @@ export async function getPlayTab (url?: string): Promise<chrome.tabs.Tab> {
   return runRealLogic(state)
 }
 
+// The player owns a dedicated play tab (owner decision 2026-12-05): reuse the
+// existing one, or open a fresh about:blank tab that becomes the play tab.
+// NEVER retarget to whatever tab the user is currently reading — including
+// legacy persisted toPlay values written by the old active-tab retargeting:
+// reuse requires tabIds.ownedPlayTabId (set only when the player itself
+// created the tab), so an upgraded profile opens a fresh dedicated tab
+// instead of navigating a user tab once.
+export async function getReusablePlayTab (): Promise<chrome.tabs.Tab | null> {
+  const isUsableStart = (t?: chrome.tabs.Tab | null) =>
+    !!t && (/^(https?|file):/i.test(t.url || '') || /^about:blank/.test(t.url || ''))
+  const st: any = await getState().catch(() => null)
+  const ownedId = st && st.tabIds ? st.tabIds.ownedPlayTabId : null
+  if (ownedId != null) {
+    const owned = await getTab(ownedId).catch(() => null)
+    if (isUsableStart(owned)) return owned
+  }
+  const tab = await createTab('about:blank')
+  await updateState(state => ({
+    ...state,
+    tabIds: {
+      ...state.tabIds,
+      lastPlay: state.tabIds.toPlay,
+      toPlay: tab.id,
+      firstPlay: tab.id,
+      ownedPlayTabId: tab.id
+    }
+  }))
+  return tab
+}
+
 // Get the current tab for play, if url provided, it will be loaded in the tab
 export async function getPlayTabOpenB (url?: string): Promise<chrome.tabs.Tab> {
   // Note: update error message to be more user friendly. But the original message is kept as comment

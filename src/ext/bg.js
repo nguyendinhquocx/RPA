@@ -1006,36 +1006,12 @@ const bindEvents = () => {
 
     switch (state.status) {
       case C.APP_STATUS.NORMAL:
+        // Upstream retargeted tabIds.toPlay to whichever tab the user just
+        // activated, so macros ran over the tab the user was reading. The
+        // player now owns a dedicated play tab instead (owner decision
+        // 2026-12-05): toPlay only changes through getPlayTab/createOne.
         if (activeInfo.tabId === state.tabIds.panel) {
           return
-        }
-
-        const updateTabIds = () => {
-          Ext.tabs.get(activeInfo.tabId)
-          .then(tab => {
-            if (tab.url.indexOf(Ext.runtime.getURL('')) !== -1) return
-            if (activeInfo.tabId === state.tabIds.panel) return
-
-            log('in tab activated, set toPlay to ', activeInfo)
-
-            return updateState(state => ({
-              ...state,
-              tabIds: {
-                ...state.tabIds,
-                lastPlay: state.tabIds.toPlay,
-                toPlay: activeInfo.tabId,
-                firstPlay: activeInfo.tabId
-              }
-            }))
-          })
-        }
-
-        // Note: In Firefox, without this delay of 100ms, `tab.url` will still be 'about:config'
-        // so have to wait for the url to take effect
-        if (Ext.isFirefox()) {
-          setTimeout(updateTabIds, 100)
-        } else {
-          updateTabIds()
         }
 
         break
@@ -1534,8 +1510,26 @@ const onRequestAsync = async (cmd, args) => {
         throw new Error('E215: Not in recorder mode')
       }
 
-      // Well, `getPlayTab` is actually 'get current active tab'
-      return getPlayTab()
+      // Recording targets the tab the user is actually looking at — the
+      // dedicated play tab must never be recorded over (owner decision
+      // 2026-12-05; getPlayTab() here returned the play tab or E180 right
+      // after startup). Prefer the last tab the user activated (web only),
+      // then the focused window's active tab.
+      const recentWebTabs = (state.tabIds.lastActivated || [])
+        .filter(id => id !== state.tabIds.panel)
+        .map(id => Ext.tabs.get(id).catch(() => null))
+      return Promise.all(recentWebTabs)
+      .then((tabs) => {
+        const isWeb = (t) => t && /^(https?:|file:)/i.test(t.url || '')
+        const candidates = tabs.slice().reverse()
+        const byRecency = candidates.find(isWeb)
+        if (byRecency) return byRecency
+        return getActiveTab()
+        .then((t) => {
+          if (!isWeb(t)) throw new Error('E180: no browser tab to record — open a page first')
+          return t
+        })
+      })
       .then(async (tab) => {
         log('PANEL_TRY_TO_RECORD_OPEN_COMMAND', tab)
 
@@ -3029,40 +3023,9 @@ const initUpgradeDetectionByVersion = () => {
 // With service worker, this method could be called multiple times as background,
 // must make sure that it only set those tabIds when it's in normal mode
 // (not playing/recording/inspecting)
-const initPlayTab = () => {
-  return Promise.all([
-    Ext.windows.getCurrent(),
-    getState()
-  ])
-  .then(([window, state]) => { // *** this line has been fixed. Look for any unintended side effects ***    
-    // console.log('state:>> ', state)
-    // console.log('window:>> ', window)
-    if (state.status !== C.APP_STATUS.NORMAL) {
-      return false
-    }
-
-    return Ext.tabs.query({ active: true, windowId: window.id })
-    .then(async (tabs) => {
-      if (!tabs || !tabs.length)  return false
-      if (tabs[0].id === state.tabIds.panel) return false
-
-      log('in initPlayTab, set toPlay to', tabs[0])
-
-      await updateState(state => ({
-        ...state,
-        tabIds: {
-          ...state.tabIds,
-          lastPlay: state.tabIds.toPlay,
-          toPlay: tabs[0].id,
-          firstPlay: tabs[0].id
-        }
-      }))
-
-      return true
-    })
-  })
-}
-
+// A dedicated play tab is created lazily by getPlayTab('about:blank') on the
+// first run — startup no longer claims the user's active tab as the play tab
+// (owner decision 2026-12-05).
 const initDownloadMan = () => {
   getDownloadMan().onCountDown(data => {
     getPanelTabIpc().then(panelIpc => {
@@ -3113,7 +3076,6 @@ connectWakeChannel() // MCP wake channel — no-op unless the bridge is enabled
 initIPC()
 initOnInstalled()
 initUpgradeDetectionByVersion()
-initPlayTab()
 initDownloadMan()
 initProxyMan()
 getContextMenuService().destroyMenus()

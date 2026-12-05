@@ -155,6 +155,22 @@ export async function updateUrlForTab (tabId: any | number, url: string, cmd: st
     const wTab = doFlag.length  !=0 ? await getCurrentTab(doFlag.id) : '';
     //const targetTabId = wTab !="" && cmd == "openBrowser" ? wTab.id : tab.id;
     const targetTabId = tab.id;
+    // 'open' means the user wants to SEE the page: activate the play tab
+    // before navigating, or Chrome background-throttles the load until the
+    // 55s command timeout (twin of the script_runner bring-to-front logic;
+    // required since the play tab became a dedicated, usually-background tab —
+    // owner decision 2026-12-05).
+    if (cmd == "open") {
+      try {
+        const w = await Ext.windows.get(tab.windowId).catch(() => null)
+        if (!tab.active || (w && !w.focused)) {
+          await Ext.tabs.update(targetTabId, { active: true })
+        }
+        if (!w || !w.focused) {
+          await Ext.windows.update(tab.windowId, { focused: true })
+        }
+      } catch (e) { /* tab may be gone — navigation below reports it */ }
+    }
     if (noReload) {
       await Ext.tabs.update(targetTabId, { url: "about:blank" })
       await delay(() => {}, 100)
