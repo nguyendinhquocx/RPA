@@ -570,7 +570,13 @@ export default {
       api: 'API',
       apiHint: 'Dòng lệnh và truy cập macro nhúng',
       privacy: 'Riêng tư',
-      privacyHint: 'Thống kê sử dụng cơ bản và lựa chọn của bạn'
+      privacyHint: 'Thống kê sử dụng cơ bản và lựa chọn của bạn',
+      docs: 'Docs',
+      docsHint: 'Hướng dẫn sử dụng đầy đủ: macro, lệnh uiv.*, Sidebar AI, agent Pi qua MCP, xử lý sự cố'
+    },
+
+    docs: {
+      syncWithPrefix: 'Nguồn tham chiếu (giữ đồng bộ khi sửa code):'
     },
 
     common: {

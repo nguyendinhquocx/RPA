@@ -477,6 +477,151 @@
       }
     }
   }
+
+  // -------------------------------------------------------------------------
+  // Docs tab (SPEC-2026-12-05-rpa-settings-docs-tab) — long-form guide.
+  // Colors are defined HERE only (light) and overridden in the dark block
+  // below; docs_content.ts carries no color data.
+  // ------------------------------------------------------------------------
+
+  .docs-tab {
+    .docs-nav-mini {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 10px 0;
+      margin-bottom: 6px;
+      background: #fff;
+      border-bottom: 1px solid #e8ecf0;
+
+      .docs-nav-mini-item {
+        padding: 4px 10px;
+        border: 1px solid #e3e6ea;
+        border-radius: 999px;
+        background: transparent;
+        color: #3d4757;
+        font-size: 12px;
+        line-height: 1.4;
+        cursor: pointer;
+        transition: background 0.15s;
+
+        &:hover {
+          background: #eef1f4;
+          color: #1a1a1a;
+        }
+
+        &:focus-visible {
+          outline: 2px solid #1a1a1a;
+          outline-offset: 1px;
+        }
+      }
+    }
+
+    .docs-section {
+      margin-top: 26px;
+
+      // keep scrollIntoView targets clear of the sticky mini nav
+      scroll-margin-top: 48px;
+    }
+
+    .docs-heading {
+      margin: 0 0 10px;
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    .docs-h3 {
+      margin: 18px 0 6px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    p {
+      margin: 8px 0;
+      line-height: 1.65;
+    }
+
+    ul,
+    ol {
+      margin: 8px 0;
+      padding-left: 22px;
+      line-height: 1.65;
+
+      li {
+        margin-bottom: 4px;
+      }
+    }
+
+    .docs-note {
+      margin: 10px 0;
+      padding: 10px 12px;
+      border-left: 3px solid #8a94a6;
+      border-radius: 6px;
+      background: #f6f8fa;
+      line-height: 1.6;
+    }
+
+    .docs-code {
+      margin: 10px 0;
+      padding: 10px 12px;
+      border: 1px solid #e3e6ea;
+      border-radius: 6px;
+      background: #f6f8fa;
+      font-size: 13px;
+      line-height: 1.55;
+      // long lines wrap instead of being cut (spec B6)
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-x: auto;
+    }
+
+    .docs-sync {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #8a94a6;
+      word-break: break-all;
+    }
+
+    .docs-tools {
+      margin: 10px 0;
+
+      .docs-tools-group {
+        margin-bottom: 14px;
+      }
+
+      .docs-tools-group-name {
+        margin-bottom: 4px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .docs-tools-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+
+        td {
+          padding: 6px 8px;
+          border-top: 1px solid #eceef1;
+          vertical-align: top;
+          line-height: 1.5;
+        }
+
+        .docs-tools-name {
+          width: 180px;
+          font-family: monospace;
+          word-break: break-word;
+        }
+
+        .docs-tools-alias {
+          color: #8a94a6;
+        }
+      }
+    }
+  }
 }
 
 .api-key-notification {
@@ -617,6 +762,52 @@ html[data-theme='dark'] {
 
     .vc-section {
       border-color: #353b46;
+    }
+
+    // docs tab dark overrides — note/code/table keep their own surfaces
+    .docs-tab {
+      .docs-nav-mini {
+        background: #23272f;
+        border-bottom-color: #353b46;
+
+        .docs-nav-mini-item {
+          border-color: #353b46;
+          color: #c2c9d4;
+
+          &:hover {
+            background: #2b323c;
+            color: #f6f6f9;
+          }
+
+          &:focus-visible {
+            outline-color: #f6f6f9;
+          }
+        }
+      }
+
+      .docs-note {
+        background: #2b323c;
+        border-left-color: #9aa3ad;
+      }
+
+      .docs-code {
+        background: #1f242b;
+        border-color: #353b46;
+      }
+
+      .docs-sync {
+        color: #9aa3ad;
+      }
+
+      .docs-tools-table {
+        td {
+          border-top-color: #353b46;
+        }
+
+        .docs-tools-alias {
+          color: #9aa3ad;
+        }
+      }
     }
   }
 }

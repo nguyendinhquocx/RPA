@@ -17,6 +17,7 @@ import ApiTab from './tabs/api'
 import ReplayTab from './tabs/replay'
 import ProxyTab from './tabs/proxy'
 import SecurityTab from './tabs/security'
+import DocsTab from './tabs/docs'
 
 type Section = {
   key: string
@@ -74,6 +75,15 @@ const NAV_GROUPS: NavGroup[] = [
       { key: 'security', label: t('settings.nav.security'), hint: t('settings.nav.securityHint'), component: SecurityTab },
       { key: 'api', label: t('settings.nav.api'), hint: t('settings.nav.apiHint'), component: ApiTab },
       { key: 'privacy', label: t('settings.nav.privacy'), hint: t('settings.nav.privacyHint'), component: PrivacyTab }
+    ]
+  },
+  {
+    // SPEC-2026-12-05-rpa-settings-docs-tab: the user guide lives in its own
+    // trailing group (no header) so the docs entry is always the LAST item in
+    // the sidebar, after NÂNG CAO. Deep-linkable via #docs.
+    title: null,
+    sections: [
+      { key: 'docs', label: t('settings.nav.docs'), hint: t('settings.nav.docsHint'), component: DocsTab }
     ]
   }
 ]
