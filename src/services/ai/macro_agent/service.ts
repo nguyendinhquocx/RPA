@@ -22,6 +22,7 @@ import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningManda
 import { ComputerUseMessageType } from '../computer_use/model'
 import { MACRO_AGENT_TOOLS, MacroAgentTools, MacroAgentToolResult, LoggedImage, isUntouchedPreinstallDemo, parseToolCallArgumentsLenient, describeJsonParseError } from './tools'
 import { MACRO_AGENT_SYSTEM_PROMPT } from '@macro-agent-prompt'
+import { t } from '@/i18n'
 
 // Agent that builds and fixes Ui.Vision macros from the AI chat tab.
 // It replaces the old computer-use chat: instead of clicking coordinates on
@@ -162,7 +163,105 @@ export interface MacroAgentServiceParams {
   ) => void
   shouldStop: () => boolean
   captureScreenShotFunction: (opts?: { desktop?: boolean }) => Promise<ArrayBuffer>
+  // snapshot-at-emit (SPEC-2026-12-05 rev6): the service fires this SYNCHRONOUSLY
+  // when a turn settles (completed, stopped, or errored — the in-progress state
+  // is committed as-is). The UI component is the save owner: it merges its
+  // committed uiItems into the snapshot and persists — never the service.
+  onSettled?: (ev: SettledEvent) => void
 }
+
+// A file/image the user (or the MCP bridge via image_data) attached to one
+// chat turn. The UI keeps its own richer shape (ai_conversation.ts); this is
+// the minimal contract the service needs to build request parts.
+export interface ServiceAttachment {
+  id: string
+  seq: number
+  kind: 'image' | 'file'
+  name: string
+  size?: number
+  dataUrl?: string
+  width?: number
+  height?: number
+  content?: string
+}
+
+// Canonical v3 export (chrome.storage.session key `aiChatConversation`).
+// `messages` is the provider-format history in INTERNAL rep: user-attached
+// image parts keep only their `uivAttachId` metadata (bytes live in `images`,
+// the single source of dataURLs), and vision crops are replaced by placeholder
+// text — crops are transient context, never persisted.
+export interface HistorySnapshot {
+  samplingKey: string
+  // Snapshot messages carry top-level `uivTurnId` only in this canonical copy;
+  // imported provider history strips it before runtime/wire use.
+  messages: any[]
+  images: Record<string, { dataUrl: string; width: number; height: number; name: string }>
+  historyRev: number
+  turnIndex: number
+}
+
+export interface SettledEvent {
+  turnId: number
+  historyRev: number
+  snapshot: HistorySnapshot
+}
+
+// What importHistory decided. `status` names the fallback-table branch taken;
+// `toastKey` is the i18n key the UI should surface (null = import went the
+// clean raw-import route with nothing to say).
+export type ImportOutcome = {
+  status: 'empty' | 'raw' | 'rebuilt' | 'service_partial'
+  toastKey: string | null
+  // Fully decoded image entries only; UI hydrate must never render raw data
+  // from a canonical that failed validation.
+  images?: Record<string, { dataUrl: string; width: number; height: number; name: string }>
+}
+
+// Text files ride INSIDE the user text as fenced context blocks; the fences
+// are escaped so a file whose content/name contains the delimiter itself
+// cannot break out of the block.
+export const fileContextBlock = (name: string, content: string): string => {
+  const safeName = String(name || 'file').replace(/"/g, '\\"')
+  const safeBody = String(content || '').replace(/<\/file>/gi, '<\\/file>')
+  return `<file name="${safeName}">\n${safeBody}\n</file>`
+}
+
+// Saved transcripts replace vision crops with this marker (crops are
+// transient context — the model never sees the old crop after a reopen).
+const CROP_SAVE_PLACEHOLDER = '[vision crop omitted from saved context]'
+
+// Prune stub for USER-attached images that fell out of the context window —
+// worded for the user's own attachments, not the agent's screenshots.
+const USER_IMAGE_STUB =
+  '[user-attached image removed from older context to stay under the model limit — ask the user to re-attach it if you need to see it again]'
+
+// Provider errors the chat can confidently attribute to a non-vision model
+// receiving an image part. Matched against the ORIGINAL provider message; the
+// friendly guidance is prepended and the raw message kept for the details.
+const VISION_UNSUPPORTED_RE =
+  /(?:does\s+not\s+support|unsupported|cannot\s+accept|not\s+support(?:ing)?)\s+(?:images?|vision|multimodal|multi-modal|image\s+input|image\s+content)|(?:image|vision|multimodal)[\w\s]{0,24}(?:is\s+|are\s+)?not\s+supported/i
+
+const dataUrlToMediaType = (dataUrl: string): string => {
+  const m = /^data:(image\/[a-z0-9.+-]+)[;,]/i.exec(dataUrl)
+  return (m && m[1].toLowerCase()) || 'image/png'
+}
+
+const dataUrlToB64 = (dataUrl: string): string => {
+  const i = dataUrl.indexOf(',')
+  return i >= 0 ? dataUrl.slice(i + 1) : ''
+}
+
+// Decode a data URL to confirm it is a REALLY decodable image and get its
+// pixel size. Used by the hydrate image validation (fallback row 2) — a ref
+// whose bytes fail to decode is dropped, not shipped to the model. Off-DOM
+// environments (no Image) fail the promise → same drop path.
+const decodeImageDataUrl = (dataUrl: string): Promise<{ width: number; height: number }> =>
+  new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight })
+    img.onerror = () => reject(new Error('decode failed'))
+    img.src = dataUrl
+  })
 
 export class MacroAgentService {
   private tools: MacroAgentTools
@@ -179,6 +278,26 @@ export class MacroAgentService {
   private xmoduleStatus = 'status unknown'
   private localOcrAvailable = false
 
+  // ------------------------------------------------------------------
+  // SPEC-2026-12-05: attachments + persist contract
+  //
+  // `msgMeta` runs PARALLEL to `messages`: one {turnId} entry per message
+  // (synthetic/error/nudge messages included). Every mutation of `messages`
+  // must go through pushMsg/spliceMeta so the two never drift — turn-scoped
+  // trimming (quota fallback) cuts whole turn ranges off these ids.
+  private msgMeta: Array<{ turnId: number }> = []
+  private turnCounter = 0
+  // revision of the in-memory history — bumped on every mutation; travels in
+  // settled snapshots so the UI can tell stale snapshots from current ones
+  private historyRev = 0
+  // user-attached images for the CURRENT conversation: attachId → bytes+meta.
+  // Single source of dataURLs; wire requests materialize parts from here via
+  // attachmentsToParts(). Cleared by createNewChat; trimmed entry-wise by
+  // trimAttachment() when the storage quota demands it.
+  private attachImages = new Map<string, { dataUrl: string; width: number; height: number; name: string }>()
+  // the turnId assigned to the run() in flight (or the last settled one)
+  private currentTurnId = 0
+
   constructor(private params: MacroAgentServiceParams) {
     this.tools = new MacroAgentTools({
       logMessage: params.logMessage,
@@ -191,10 +310,81 @@ export class MacroAgentService {
   createNewChat = () => {
     this.generation++
     this.messages = []
+    this.msgMeta = []
+    this.turnCounter = 0
+    this.currentTurnId = 0
+    this.attachImages.clear()
+    this.historyRev++
     // the abandoned turn skips its own unmark (it lost the generation), so
     // the tab marker is cleared here
     csIpc.ask('PANEL_AI_TAB_MARK', { marked: false }).catch(() => {})
   }
+
+  // the ONLY sanctioned ways to mutate `messages` — they keep msgMeta in lock
+  // step (see the field comment above)
+  private pushMsg = (m: any, turnId: number) => {
+    this.messages.push(m)
+    this.msgMeta.push({ turnId })
+    this.historyRev++
+  }
+
+  private spliceMeta = (start: number, deleteCount: number, ...msgs: any[]) => {
+    // inserted messages inherit the turnId of the block they join (tool stubs,
+    // backfills, companions — same exchange as their neighbours); 0 is fine
+    // when everything before `start` was removed
+    const inherit = this.msgMeta[start] ? this.msgMeta[start].turnId : (this.msgMeta[start - 1] ? this.msgMeta[start - 1].turnId : 0)
+    this.messages.splice(start, deleteCount, ...msgs)
+    this.msgMeta.splice(start, deleteCount, ...msgs.map(() => ({ turnId: inherit })))
+    this.historyRev++
+  }
+
+  // THE single image-parts builder. With keepRef=false it produces the WIRE
+  // shape (attachId stripped — what gets serialized to the provider API);
+  // with keepRef=true it produces the INTERNAL history shape (uivAttachId
+  // kept so snapshot/trim/materialize can find the attachment again — the
+  // bytes ride along here and are stripped by snapshotMessage on save and by
+  // materializeForWire on send).
+  private attachmentsToParts = (attachIds: string[], shape: 'anthropic' | 'openai', keepRef = false, turnId?: number): any[] => {
+    const parts: any[] = []
+    for (const id of attachIds) {
+      const img = this.attachImages.get(id)
+      if (!img) continue // pruned/trimmed attachment — placeholder text already sits in its place
+      const b64 = dataUrlToB64(img.dataUrl)
+      if (!b64) continue
+      parts.push(
+        shape === 'anthropic'
+          ? { type: 'image', source: { type: 'base64', media_type: dataUrlToMediaType(img.dataUrl), data: b64 }, ...(keepRef ? { uivAttachId: id, ...(turnId != null ? { uivTurnId: turnId } : {}) } : {}) }
+          : { type: 'image_url', image_url: { url: img.dataUrl }, ...(keepRef ? { uivAttachId: id, ...(turnId != null ? { uivTurnId: turnId } : {}) } : {}) }
+      )
+    }
+    return parts
+  }
+
+  // deep-copy a message for the WIRE: internal user-attachment parts become
+  // real provider image parts (attachId stripped), everything else is passed
+  // through untouched (vision crops ride as real images on the wire — only
+  // the SAVED copy placeholder-izes them).
+  private materializeForWire = (): any[] =>
+    this.messages.map((m: any) => {
+      if (!m || !Array.isArray(m.content)) return m
+      const wireMessage = { ...m }
+      delete wireMessage.uivTurnId
+      return {
+        ...wireMessage,
+        content: m.content
+          .map((p: any) => {
+            if (!p || typeof p !== 'object') return p
+            if (p.uivAttachId) return this.attachmentsToParts([p.uivAttachId], p.type === 'image' ? 'anthropic' : 'openai')
+            if (p.uivTurnId != null) {
+              const wirePart = { ...p }
+              delete wirePart.uivTurnId
+              return wirePart
+            }
+            return p
+          })
+          .flat()
+      }
+    })
 
   private getMaxLoops(): number {
     return 50
@@ -245,11 +435,18 @@ export class MacroAgentService {
     ].join('\n')
   }
 
-  run = async (prompt: string): Promise<void> => {
+  run = async (prompt: string, attachments?: ServiceAttachment[], onTurnStarted?: (turnId: number) => void): Promise<void> => {
     // this run's generation; also instantly orphans any earlier run that is
     // somehow still in flight (stopped-but-awaiting-API turns must not revive
     // when a new send flips the panel's running flag back to true)
     const gen = ++this.generation
+    // every message this turn pushes (user, assistant, tool results, nudges,
+    // error stubs) carries this id — quota trimming removes whole turns by it
+    const turnId = ++this.turnCounter
+    this.currentTurnId = turnId
+    this.historyRev++
+    try {
+    onTurnStarted && onTurnStarted(turnId)
     const providerConfig = getAIProviderConfig()
 
     if (providerConfig.provider === 'uivision' && isFreeTierConsentPending(store.getState().config)) {
@@ -265,15 +462,30 @@ export class MacroAgentService {
       throw new Error('No local AI model name set. Please enter it in Settings > AI.')
     }
 
+    // attachments: one ordered list, seq decides interleaving with images.
+    // Images register in the map (wire parts materialize by attachId later);
+    // text files become fenced context blocks. Pending/error attachments
+    // never reach here — the UI only sends ready ones.
+    const atts = (attachments || []).filter((a) => a && (a.kind === 'file' ? typeof a.content === 'string' : !!a.dataUrl))
+    atts.sort((a, b) => a.seq - b.seq)
+    for (const a of atts) {
+      if (a.kind === 'image' && a.dataUrl) {
+        this.attachImages.set(a.id, { dataUrl: a.dataUrl, width: a.width || 0, height: a.height || 0, name: a.name })
+        this.historyRev++
+      }
+    }
+
     // provider/model switch invalidates the stored history format
     const key = `${providerConfig.provider}|${providerConfig.model}|${providerConfig.baseURL}`
     if (key !== this.samplingKey) {
       this.messages = []
+      this.msgMeta = []
+      this.historyRev++
       this.samplingKey = key
     }
 
     const isFirstTurn = this.messages.length === 0
-    const userText = isFirstTurn ? this.buildInitialContext(prompt) : prompt
+    const userText = isFirstTurn ? this.buildInitialContext(prompt || '(no text — see the attached files/images)') : prompt
 
     this.xmoduleStatus = await detectXModuleStatus()
     // Local OCR availability is authoring-time info: the Environment line
@@ -289,9 +501,9 @@ export class MacroAgentService {
 
     try {
       if (providerConfig.provider === 'anthropic') {
-        await this.runAnthropic(providerConfig.apiKey, providerConfig.model, userText, gen)
+        await this.runAnthropic(providerConfig.apiKey, providerConfig.model, userText, gen, turnId, atts)
       } else {
-        await this.runOpenAICompatible(providerConfig.baseURL, providerConfig.apiKey, providerConfig.model, userText, providerConfig.label, providerConfig.provider, gen)
+        await this.runOpenAICompatible(providerConfig.baseURL, providerConfig.apiKey, providerConfig.model, userText, providerConfig.label, providerConfig.provider, gen, turnId, atts)
       }
     } catch (error: any) {
       // an abandoned turn's failure is nobody's news — surfacing it would put
@@ -313,18 +525,33 @@ export class MacroAgentService {
       if (error && error.message && (error.message.includes('invalid x-api-key') || error.message.includes('HTTP 401'))) {
         throw new Error('Invalid API key. Please re-enter the API key, and save it.')
       }
+      // a non-vision model was sent an image part — name the fix (switch
+      // models) and keep the provider's own message for the details
+      if (error && error.message && VISION_UNSUPPORTED_RE.test(error.message)) {
+        throw new Error(`${t('aiChat.visionUnsupported')}\n\n${error.message}`)
+      }
       throw new Error(`E353: ${providerConfig.label} API returned error: ${error.message}`)
+    }
     } finally {
-      // a newer run owns the marker now — only the current run may clear it
+      // Covers preflight/config errors too: every started UI turn must cross
+      // the settled snapshot barrier, even if no provider request was made.
+      // A newer run owns the marker now — only the current run may clear it
       if (gen === this.generation) {
         csIpc.ask('PANEL_AI_TAB_MARK', { marked: false }).catch(() => {})
+        // snapshot-at-emit (rev6): the history is captured SYNCHRONOUSLY here,
+        // at the moment the turn settles (completed, stopped, or errored —
+        // in-progress state committed as-is). A newer run starting after this
+        // point cannot skew the snapshot. The UI is the save owner: it merges
+        // its committed uiItems into this snapshot and persists.
+        const snapshot = this.exportHistorySnapshot()
+        this.params.onSettled && this.params.onSettled({ turnId, historyRev: snapshot.historyRev, snapshot })
       }
     }
   }
 
   // ---------------------------------------------------------------- Anthropic
 
-  private runAnthropic = async (apiKey: string, model: string, userText: string, gen: number): Promise<void> => {
+  private runAnthropic = async (apiKey: string, model: string, userText: string, gen: number, turnId: number, atts: ServiceAttachment[]): Promise<void> => {
     const anthropic = new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
 
     const tools = agentToolDefs().map((t) => ({
@@ -334,23 +561,29 @@ export class MacroAgentService {
     }))
 
     this.backfillMissingToolResultsAnthropic()
-    // the backfill may have ended the history on a stub user message, and
-    // Anthropic requires strictly alternating roles — merge instead of
-    // pushing a second consecutive user message
-    const lastMsg: any = this.messages[this.messages.length - 1]
-    if (lastMsg && lastMsg.role === 'user' && Array.isArray(lastMsg.content)) {
-      lastMsg.content.push({ type: 'text', text: userText })
-    } else {
-      this.messages.push({ role: 'user', content: [{ type: 'text', text: userText }] })
+    // Backfill any interrupted tool exchange first. Keep each UI send as a
+    // distinct internal user message so persisted turn IDs and quota trimming
+    // never merge a new prompt into an older tool_result. Anthropic combines
+    // consecutive user messages into one request turn.
+    const imageIds = atts.filter((a) => a.kind === 'image').map((a) => a.id)
+    const newParts: any[] = []
+    if (userText) newParts.push({ type: 'text', text: userText })
+    for (const a of atts) {
+      // INTERNAL history shape — attachId kept for snapshot/trim/prune
+      if (a.kind === 'image') newParts.push(...this.attachmentsToParts([a.id], 'anthropic', true, turnId))
+      else newParts.push({ type: 'text', text: fileContextBlock(a.name, a.content || '') })
     }
+    this.pushMsg({ role: 'user', content: newParts.length ? newParts : [{ type: 'text', text: userText }] }, turnId)
     this.trimHistoryToBudget()
-    this.pruneOldImages()
+    this.pruneOldImages(turnId)
 
     for (let loop = 0; loop < this.getMaxLoops(); loop++) {
       if (this.params.shouldStop()) return
 
-      // cache the growing history: strip old markers, mark the newest block
-      const messagesWithCache = this.messages.map((m: any) => ({
+      // wire copy: internal attachment refs become real image parts (attachId
+      // stripped), then cache_control handling runs on that copy — cache the
+      // growing history: strip old markers, mark the newest block
+      const messagesWithCache = this.materializeForWire().map((m: any) => ({
         ...m,
         content: Array.isArray(m.content)
           ? m.content.map((block: any) => {
@@ -397,7 +630,7 @@ export class MacroAgentService {
       this.params.logMessage(`API call complete (tokens: ${usage?.input_tokens ?? '?'} in${cachedText} / ${usage?.output_tokens ?? '?'} out)`, 'status')
 
       if (response.content?.length) reportUsage('ai', 'own-key')
-      this.messages.push({ role: 'assistant', content: response.content })
+      this.pushMsg({ role: 'assistant', content: response.content }, turnId)
 
       for (const block of response.content) {
         if ((block as any).type === 'text' && (block as any).text) {
@@ -465,7 +698,7 @@ export class MacroAgentService {
         })
       }
 
-      this.messages.push({ role: 'user', content: toolResults })
+      this.pushMsg({ role: 'user', content: toolResults }, turnId)
     }
 
     this.params.logMessage('E501: AI stopped after 50 loops. Send a follow-up request to continue, or split the task into smaller steps.', 'ai')
@@ -516,7 +749,7 @@ export class MacroAgentService {
         tool_call_id: c.id,
         content: 'The previous turn ended before this tool ran, so there is no result. Call it again if you still need it.'
       }))
-      this.messages.splice(i + 1, j - (i + 1), ...results, ...stubs, ...companions)
+      this.spliceMeta(i + 1, j - (i + 1), ...results, ...stubs, ...companions)
     }
   }
 
@@ -576,12 +809,13 @@ export class MacroAgentService {
     if (cut <= first || !isSafeStart(this.messages[cut])) return // nothing safely trimmable
 
     const removed = cut - first
-    this.messages.splice(first, removed)
+    this.spliceMeta(first, removed)
     // the note rides INSIDE the first kept user message — a standalone user
     // message would break Anthropic's strict role alternation
     const keep: any = this.messages[first]
     if (typeof keep.content === 'string') keep.content = MacroAgentService.TRIM_NOTE + keep.content
     else if (Array.isArray(keep.content)) keep.content = [{ type: 'text', text: MacroAgentService.TRIM_NOTE }, ...keep.content]
+    this.historyRev++
     this.params.logMessage(`Long chat: removed the ${removed} oldest messages to stay under the model context limit`, 'status')
   }
 
@@ -600,23 +834,34 @@ export class MacroAgentService {
   private static readonly IMAGE_STUB =
     '[screenshot removed — an older turn; the page has changed since. Take a new screenshot or browser_snapshot if you need to see the current state]'
 
-  private pruneOldImages = () => {
+  private pruneOldImages = (currentTurnId: number) => {
     const isImg = (p: any) => !!p && (p.type === 'image_url' || p.type === 'image')
-    const slots: Array<{ arr: any[], i: number }> = []
-    for (const m of this.messages as any[]) {
+    const slots: Array<{ arr: any[], i: number, turnId: number }> = []
+    for (let mi = 0; mi < (this.messages as any[]).length; mi++) {
+      const m = (this.messages as any[])[mi]
+      const metaTurnId = this.msgMeta[mi] ? this.msgMeta[mi].turnId : 0
       if (!m || !Array.isArray(m.content)) continue
       for (let i = 0; i < m.content.length; i++) {
         const p = m.content[i]
-        if (isImg(p)) slots.push({ arr: m.content, i })
+        if (isImg(p)) slots.push({ arr: m.content, i, turnId: Number.isFinite(p.uivTurnId) ? p.uivTurnId : metaTurnId })
         else if (p && p.type === 'tool_result' && Array.isArray(p.content)) {
-          for (let j = 0; j < p.content.length; j++) if (isImg(p.content[j])) slots.push({ arr: p.content, i: j })
+          for (let j = 0; j < p.content.length; j++) if (isImg(p.content[j])) slots.push({ arr: p.content, i: j, turnId: metaTurnId })
         }
       }
     }
-    if (slots.length <= MacroAgentService.IMAGES_MAX) return
-    const drop = slots.slice(0, slots.length - MacroAgentService.IMAGES_KEEP)
-    for (const s of drop) s.arr[s.i] = { type: 'text', text: MacroAgentService.IMAGE_STUB }
-    this.params.logMessage(`Long chat: ${drop.length} older screenshots removed from the history (the newest ${MacroAgentService.IMAGES_KEEP} stay)`, 'status')
+    // images the CURRENT turn just produced (user attachments + fresh tool
+    // crops) are never pruned — the model needs what it is working on
+    const prunable = slots.filter((s) => s.turnId !== currentTurnId)
+    if (prunable.length <= MacroAgentService.IMAGES_MAX) return
+    const drop = prunable.slice(0, prunable.length - MacroAgentService.IMAGES_KEEP)
+    for (const s of drop) {
+      // a pruned USER attachment gets its own stub wording; agent crops keep
+      // the existing one
+      const isUserAttach = !!(s.arr[s.i] && s.arr[s.i].uivAttachId)
+      s.arr[s.i] = { type: 'text', text: isUserAttach ? USER_IMAGE_STUB : MacroAgentService.IMAGE_STUB }
+    }
+    if (drop.length) this.historyRev++
+    this.params.logMessage(`Long chat: ${drop.length} older images removed from the history (the newest ${MacroAgentService.IMAGES_KEEP} stay)`, 'status')
   }
 
   // Anthropic-format twin: tool_use blocks live in assistant content arrays
@@ -653,10 +898,281 @@ export class MacroAgentService {
       if (nextIsResults) {
         // every tool_use must be answered in that SAME user message
         next.content = [...stubs, ...next.content]
+        this.historyRev++
       } else {
-        this.messages.splice(i + 1, 0, { role: 'user', content: stubs })
+        this.spliceMeta(i + 1, 0, { role: 'user', content: stubs })
       }
     }
+  }
+
+  // ------------------------------------------------------------ persist contract
+
+  // Atomic export for the save owner (the UI component). Returns the whole
+  // conversation state in canonical v3 internal rep:
+  //  - samplingKey is the one the history OWNS (never the current config),
+  //  - user-attached image parts keep only their attachId metadata (the bytes
+  //    live in `images`, one copy, referenced by id),
+  //  - vision crops (agent-created screenshots) are replaced by placeholder
+  //    text — crops are transient context and are never persisted.
+  exportHistorySnapshot = (): HistorySnapshot => {
+    const images: HistorySnapshot['images'] = {}
+    for (const [id, img] of this.attachImages) images[id] = { ...img }
+    return {
+      samplingKey: this.samplingKey,
+      messages: this.messages.map((m: any, i: number) => this.snapshotMessage(m, this.msgMeta[i] ? this.msgMeta[i].turnId : 0)),
+      images,
+      historyRev: this.historyRev,
+      turnIndex: this.turnCounter
+    }
+  }
+
+  private snapshotMessage = (m: any, turnId: number): any => {
+    if (!m || typeof m !== 'object') return m
+    if (!Array.isArray(m.content)) return { ...m, uivTurnId: turnId }
+    return {
+      ...m,
+      uivTurnId: turnId,
+      content: m.content.map((p: any) => {
+        if (!p || typeof p !== 'object') return p
+        if (p.type === 'tool_result' && Array.isArray(p.content)) {
+          return { ...p, content: p.content.map((c: any) => (c && (c.type === 'image' || c.type === 'image_url')) ? { type: 'text', text: CROP_SAVE_PLACEHOLDER } : c) }
+        }
+        if (p.uivAttachId) {
+          // user attachment: keep the id reference, drop the bytes
+          if (p.type === 'image') return { ...p, source: { ...(p.source || {}), data: '' } }
+          if (p.type === 'image_url') return { ...p, image_url: { url: '' } }
+          return p
+        }
+        if (p.type === 'image' || p.type === 'image_url') return { type: 'text', text: CROP_SAVE_PLACEHOLDER }
+        return p
+      })
+    }
+  }
+
+  // Import a canonical v3 snapshot per the spec's fallback table. MUST be
+  // called while no run is in progress (the UI owns that guard). Every
+  // branch that imports something SETS samplingKey, so the next turn keeps
+  // this history instead of silently wiping it.
+  importHistory = async (raw: any, currentSamplingKey: string): Promise<ImportOutcome> => {
+    // fallback row 1: unparsable / wrong version — terminal, stay empty
+    let c: any = raw
+    if (typeof c === 'string') {
+      try { c = JSON.parse(c) } catch (e) { return { status: 'empty', toastKey: 'aiChat.attachHydrateFallback' } }
+    }
+    if (!c || typeof c !== 'object' || c.version !== 3) {
+      return { status: 'empty', toastKey: 'aiChat.attachHydrateFallback' }
+    }
+
+    const savedImages: any = c.images && typeof c.images === 'object' && !Array.isArray(c.images) ? c.images : {}
+    const uiItems: any[] | null = Array.isArray(c.uiItems) ? c.uiItems : null
+    const savedMsgs: any[] | null = Array.isArray(c.serviceMessages) ? c.serviceMessages : null
+    const savedKey: string = typeof c.savedProviderKey === 'string' ? c.savedProviderKey : ''
+
+    // fallback row 2: image refs — validate every entry (scheme + real
+    // decode), drop the broken ones, keep the valid rest
+    const images = new Map<string, { dataUrl: string; width: number; height: number; name: string }>()
+    for (const [id, v] of Object.entries(savedImages)) {
+      const img: any = v
+      if (!img || typeof img.dataUrl !== 'string' || !/^data:image\//i.test(img.dataUrl)) continue
+      const dims = await decodeImageDataUrl(img.dataUrl).catch(() => null)
+      if (!dims) continue
+      images.set(id, {
+        dataUrl: img.dataUrl,
+        width: Number(img.width) || dims.width,
+        height: Number(img.height) || dims.height,
+        name: String(img.name || 'image')
+      })
+    }
+
+    const validatedImages = (): HistorySnapshot['images'] => {
+      const record: HistorySnapshot['images'] = {}
+      for (const [id, image] of images) record[id] = { ...image }
+      return record
+    }
+
+    // placeholder-ize message parts whose attachId has no (valid) image
+    const sanitizeServiceImages = (msgs: any[]): any[] =>
+      msgs.map((m: any) => {
+        if (!m || !Array.isArray(m.content)) return m
+        let changed = false
+        const content = m.content.map((p: any) => {
+          if (p && p.uivAttachId && !images.has(p.uivAttachId)) {
+            changed = true
+            return { type: 'text', text: `[attached image unavailable after reload]` }
+          }
+          return p
+        })
+        return changed ? { ...m, content } : m
+      })
+
+    // Strip canonical-only turn metadata from runtime provider messages while
+    // preserving it in msgMeta. Legacy snapshots without complete metadata are
+    // conservatively one trim group, never one group per message.
+    const importServiceMessages = (msgs: any[]) => {
+      const clean = sanitizeServiceImages(msgs)
+      const ids = clean.map((m: any) => typeof m.uivTurnId === 'number' && Number.isFinite(m.uivTurnId) && m.uivTurnId > 0 ? m.uivTurnId : null)
+      const hasTurnIds = clean.length > 0 && ids.every((id: number | null) => id != null)
+      const turnIds: number[] = hasTurnIds ? ids as number[] : clean.map(() => 1)
+      this.messages = clean.map((m: any) => {
+        const runtimeMessage = { ...m }
+        delete runtimeMessage.uivTurnId
+        return runtimeMessage
+      })
+      this.msgMeta = turnIds.map((turnId) => ({ turnId }))
+      const maxTurnId = turnIds.reduce((max, turnId) => Math.max(max, turnId), 0)
+      this.turnCounter = Math.max(this.turnCounter, Number(c.turnIndex) || 0, maxTurnId)
+    }
+
+    const isValidUiItem = (it: any): boolean =>
+      !!it && typeof it === 'object' && typeof it.sender === 'string' && typeof it.message === 'string' &&
+      (it.historyTurnId === undefined || (typeof it.historyTurnId === 'number' && Number.isFinite(it.historyTurnId) && it.historyTurnId > 0)) &&
+      (it.attachments === undefined || (Array.isArray(it.attachments) && it.attachments.every((a: any) => a && typeof a === 'object' && (a.kind === 'image' || a.kind === 'file') && typeof a.name === 'string')))
+    const isValidServiceMessage = (m: any): boolean =>
+      !!m && typeof m === 'object' && typeof m.role === 'string' &&
+      (m.uivTurnId === undefined || (typeof m.uivTurnId === 'number' && Number.isFinite(m.uivTurnId) && m.uivTurnId > 0)) &&
+      (typeof m.content === 'string' || (Array.isArray(m.content) && m.content.every((p: any) => p === null || typeof p === 'string' || typeof p === 'object')))
+    const uiValid = !!uiItems && uiItems.every(isValidUiItem) // [] is a valid cleared transcript
+    const svcValid = !!savedMsgs && savedMsgs.every(isValidServiceMessage) // [] is valid for newChat/preflight-error snapshots
+
+    // newChat writes this explicit empty marker; reopening it is not a fallback.
+    if (uiValid && uiItems!.length === 0 && svcValid && savedMsgs!.length === 0 && Object.keys(savedImages).length === 0) {
+      this.messages = []
+      this.msgMeta = []
+      this.attachImages.clear()
+      this.samplingKey = currentSamplingKey
+      this.turnCounter = 0
+      this.historyRev++
+      return { status: 'empty', toastKey: null, images: {} }
+    }
+
+    // fallback row 4: provider mismatch — NEVER import raw cross-provider;
+    // rebuild text-only from uiItems (if they are valid)
+    if (savedKey !== currentSamplingKey) {
+      if (uiValid) {
+        this.rebuildFromUiItems(uiItems as any[], currentSamplingKey)
+        return { status: 'rebuilt', toastKey: 'aiChat.attachHydrateFallback', images: validatedImages() }
+      }
+      return { status: 'empty', toastKey: 'aiChat.attachHydrateFallback' }
+    }
+
+    // fallback row 5: keys match + both sides valid — raw import
+    if (savedMsgs && svcValid && uiValid) {
+      importServiceMessages(savedMsgs as any[])
+      this.attachImages = images
+      this.samplingKey = savedKey
+      this.historyRev++
+      return { status: 'raw', toastKey: null, images: validatedImages() }
+    }
+
+    // fallback row 6: serviceMessages corrupt, uiItems valid → rebuild
+    if (!svcValid && uiValid) {
+      this.rebuildFromUiItems(uiItems as any[], currentSamplingKey)
+      return { status: 'rebuilt', toastKey: 'aiChat.attachHydrateFallback', images: validatedImages() }
+    }
+
+    // fallback row 7: uiItems invalid, serviceMessages valid + keys match →
+    // import the valid subset of serviceMessages
+    if (svcValid && !uiValid) {
+      const partial = (savedMsgs as any[]).filter(isValidServiceMessage)
+      if (partial.length) {
+        importServiceMessages(partial)
+        this.attachImages = images
+        this.samplingKey = savedKey
+        this.historyRev++
+        return { status: 'service_partial', toastKey: 'aiChat.attachHydrateFallback', images: validatedImages() }
+      }
+    }
+
+    // fallback row 8: nothing usable
+    return { status: 'empty', toastKey: 'aiChat.attachHydrateFallback' }
+  }
+
+  // text-only rebuild for cross-provider / corrupt-service fallbacks: user
+  // turns become user messages (file attachments ride as fenced blocks), AI
+  // turns become assistant text. Action/Error/trim rows are UI-only noise —
+  // skipped. images refs have no bytes here (cross-provider) → placeholder.
+  private rebuildFromUiItems = (uiItems: any[], currentSamplingKey: string) => {
+    const msgs: any[] = []
+    const meta: Array<{ turnId: number }> = []
+    let currentTurnId = 1
+    for (const it of uiItems) {
+      if (!it || typeof it !== 'object') continue
+      const itemTurnId = typeof it.historyTurnId === 'number' && Number.isFinite(it.historyTurnId) && it.historyTurnId > 0 ? it.historyTurnId : 1
+      if (it.sender === 'You') {
+        currentTurnId = itemTurnId
+        const blocks: string[] = []
+        for (const a of Array.isArray(it.attachments) ? it.attachments : []) {
+          if (a && a.kind === 'file' && typeof a.content === 'string') blocks.push(fileContextBlock(a.name, a.content))
+          else if (a && a.kind === 'image') blocks.push(`[user-attached image "${String(a.name || 'image')}" unavailable in rebuilt context]`)
+        }
+        const text = [String(it.message || ''), ...blocks].filter(Boolean).join('\n\n')
+        if (text) {
+          msgs.push({ role: 'user', content: [{ type: 'text', text }] })
+          meta.push({ turnId: currentTurnId })
+        }
+      } else if (it.sender === 'AI' && String(it.message || '').trim()) {
+        const turnId = typeof it.historyTurnId === 'number' && it.historyTurnId > 0 ? itemTurnId : currentTurnId
+        msgs.push({ role: 'assistant', content: String(it.message) })
+        meta.push({ turnId })
+      }
+    }
+    this.messages = msgs
+    this.msgMeta = meta
+    this.turnCounter = Math.max(0, ...meta.map((m) => m.turnId))
+    this.attachImages.clear()
+    this.samplingKey = currentSamplingKey
+    this.historyRev++
+  }
+
+  // Quota fallback, level 1: drop ONE attachment everywhere it lives — the
+  // images map entry, and its message part (replaced by a text placeholder
+  // so provider-side message arrays keep their shape and pairing).
+  trimAttachment = (attachId: string): boolean => {
+    const existed = this.attachImages.delete(attachId)
+    let replaced = false
+    for (const m of this.messages as any[]) {
+      if (!m || !Array.isArray(m.content)) continue
+      for (let i = 0; i < m.content.length; i++) {
+        const p = m.content[i]
+        if (p && p.uivAttachId === attachId) {
+          m.content[i] = { type: 'text', text: '[attached image removed to fit the storage limit]' }
+          replaced = true
+        }
+      }
+    }
+    if (existed || replaced) this.historyRev++
+    return existed || replaced
+  }
+
+  // Quota fallback, level 2: remove the OLDEST WHOLE turn (user message plus
+  // every assistant/tool_use/tool_result of that round) — never a partial
+  // cut inside a tool exchange, which would break provider tool pairing in
+  // both history formats. Returns false when only one turn remains.
+  trimOldestTurnRange = (): number | null => {
+    if (!this.msgMeta.length) return null
+    const oldest = this.msgMeta[0].turnId
+    let end = 0
+    while (end < this.msgMeta.length && this.msgMeta[end].turnId === oldest) end++
+    if (end >= this.msgMeta.length) return null
+    this.spliceMeta(0, end)
+    return oldest
+  }
+
+  // Quota fallback, level 1 helper: trim the OLDEST user-attached image
+  // (insertion order = attach order = old turns first) and return its id so
+  // the UI can strip matching chips/refs from its items.
+  trimOldestAttachment = (): string | null => {
+    const first = this.attachImages.keys().next()
+    if (first.done) return null
+    this.trimAttachment(first.value)
+    return first.value
+  }
+
+  // the sampling key the CURRENT config would own — used by the UI to hand
+  // importHistory the provider-match reference
+  currentSamplingKey = (): string => {
+    const p = getAIProviderConfig()
+    return `${p.provider}|${p.model}|${p.baseURL}`
   }
 
   // ------------------------------------------------------- OpenAI-compatible
@@ -668,7 +1184,9 @@ export class MacroAgentService {
     userText: string,
     providerLabel: string,
     provider: string,
-    gen: number
+    gen: number,
+    turnId: number,
+    atts: ServiceAttachment[]
   ): Promise<void> => {
     const tools = agentToolDefs().map((t) => ({
       type: 'function',
@@ -703,11 +1221,14 @@ export class MacroAgentService {
     }
 
     const buildRequestBody = (useStub: boolean): any => {
+      // wire copy — internal user-attachment parts become real provider image
+      // parts (attachId stripped) before the body is serialized
+      const wireMessages = this.materializeForWire()
       const body: any = {
         model,
         messages: useStub
-          ? this.messages.map((m, i) => (i === 0 && m.role === 'system' ? { ...m, content: toStub(String(m.content)) } : m))
-          : this.messages,
+          ? wireMessages.map((m, i) => (i === 0 && m.role === 'system' ? { ...m, content: toStub(String(m.content)) } : m))
+          : wireMessages,
         tools: useStub ? 'UIV-TOOLS' : tools,
         // 16384, not 4096: a set_macro carrying a real script IS the output —
         // under 4096 a big script truncated mid-arguments, which this path
@@ -724,13 +1245,31 @@ export class MacroAgentService {
 
     if (this.messages.length === 0) {
       // Start the conversation with current capabilities; refresh them on subsequent turns too.
-      this.messages.push({ role: 'system', content: getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable) })
+      this.pushMsg({ role: 'system', content: getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable) }, turnId)
     }
-    if (this.messages[0]?.role === 'system') this.messages[0].content = getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable)
+    if (this.messages[0]?.role === 'system') {
+      const refreshedPrompt = getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable)
+      if (this.messages[0].content !== refreshedPrompt) {
+        this.messages[0].content = refreshedPrompt
+        this.historyRev++
+      }
+    } else if (this.messages.length > 0) {
+      // a history rebuilt from uiItems (hydrate fallback) carries no system
+      // message — re-anchor it, or the provider gets no prompt at all
+      this.spliceMeta(0, 0, { role: 'system', content: getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable) })
+    }
     this.backfillMissingToolResults()
-    this.messages.push({ role: 'user', content: [{ type: 'text', text: userText }] })
+    // attachments interleave with the text in one user message, seq order
+    const userContent: any[] = []
+    if (userText) userContent.push({ type: 'text', text: userText })
+    for (const a of atts) {
+      // INTERNAL history shape — attachId kept for snapshot/trim/prune
+      if (a.kind === 'image') userContent.push(...this.attachmentsToParts([a.id], 'openai', true, turnId))
+      else userContent.push({ type: 'text', text: fileContextBlock(a.name, a.content || '') })
+    }
+    this.pushMsg({ role: 'user', content: userContent.length ? userContent : [{ type: 'text', text: userText }] }, turnId)
     this.trimHistoryToBudget()
-    this.pruneOldImages()
+    this.pruneOldImages(turnId)
 
     const turnEngine = store.getState().config.uivisionEngine === 'advanced' ? 'advanced' : 'standard'
     let emptyReplyNudges = 0
@@ -841,7 +1380,7 @@ export class MacroAgentService {
       }
 
       if (contentText.trim() || message.tool_calls?.length) reportUsage('ai', provider === 'uivision' ? (getAIProviderConfig().tier === 'pro' ? 'pro' : 'free') : provider === 'local' ? 'local' : 'own-key')
-      this.messages.push({ role: 'assistant', content: message.content ?? '', tool_calls: message.tool_calls })
+      this.pushMsg({ role: 'assistant', content: message.content ?? '', tool_calls: message.tool_calls }, turnId)
 
       const toolCalls = message.tool_calls || []
       if (!toolCalls.length) {
@@ -853,13 +1392,13 @@ export class MacroAgentService {
         if (!contentText.trim() && emptyReplyNudges < 2) {
           emptyReplyNudges++
           this.params.logMessage('The model returned an empty reply — asking it to continue', 'status')
-          this.messages.push({
+          this.pushMsg({
             role: 'user',
             content: [{
               type: 'text',
               text: 'Your last reply was empty — no text and no tool call, so the user saw nothing. Continue the task with the next tool call; if you are done or stuck, say so in text: report what was achieved, what failed, and what you would try next.'
             }]
-          })
+          }, turnId)
           continue
         }
         if (!contentText.trim()) throw new Error('The AI returned no text or action after two retries. Your saved macro is unchanged by this empty reply. Try again or choose another engine.')
@@ -875,11 +1414,11 @@ export class MacroAgentService {
         // answer — an unanswered call poisons the chat (backfill would repair
         // it on the next send, but answering now keeps the history clean)
         if (this.params.shouldStop()) {
-          this.messages.push({
+          this.pushMsg({
             role: 'tool',
             tool_call_id: toolCall.id,
             content: 'Stopped by the user before this tool ran.'
-          })
+          }, turnId)
           continue
         }
 
@@ -907,15 +1446,15 @@ export class MacroAgentService {
             const name = toolCall.function?.name || 'tool'
             const reason = responseTruncated ? 'the response was cut off at the output-token limit mid-arguments' : 'the arguments were not valid JSON'
             this.params.logMessage(`${name} — rejected before it ran: ${reason}`, 'ai', 'action')
-            this.messages.push({
+            this.pushMsg({
               role: 'tool',
               tool_call_id: toolCall.id,
               content: responseTruncated
                 ? 'This tool call arrived CUT OFF — your response hit the output-token limit mid-arguments, so nothing was executed. Resend the call once; if it truncates again, the payload is too large for one response — send a shorter script (trim comments) or split the change into smaller edits.'
                 : `Invalid tool arguments (not JSON): ${describeJsonParseError(rawArgs, parseError)}\n` +
                   'Resend the SAME call with valid JSON arguments. If you are passing a program in "script": it is a PLAIN TEXT parameter — write real newlines and real quotes and let your serializer do the one round of escaping; these breaks are almost always a quote or backslash escaped by hand.'
-            })
-            continue
+          }, turnId)
+          continue
           }
         }
 
@@ -925,11 +1464,11 @@ export class MacroAgentService {
         const result: MacroAgentToolResult = await this.tools.execute(name, args)
         if (gen !== this.generation) return
 
-        this.messages.push({
+        this.pushMsg({
           role: 'tool',
           tool_call_id: toolCall.id,
           content: result.text
-        })
+        }, turnId)
 
         // images cannot ride inside role:"tool" messages portably — but they
         // must NOT be pushed here either: OpenAI-format providers require
@@ -949,7 +1488,8 @@ export class MacroAgentService {
         }
       }
 
-      this.messages.push(...deferredImages)
+      // deferred companion images belong to THIS turn
+      for (const m of deferredImages) this.pushMsg(m, turnId)
     }
 
     this.params.logMessage('E501: AI stopped after 50 loops. Send a follow-up request to continue, or split the task into smaller steps.', 'ai')

@@ -8,8 +8,11 @@ import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import { State } from '@/reducers/state'
 import './ai-chat.scss'
-import { ConversationImage, ConversationItem, Sender } from './ai_conversation'
+import { ConversationAttachment, ConversationImage, ConversationItem, Sender } from './ai_conversation'
 import { registerChatForBridge } from './bridge_hook'
+import { ATTACH_ACCEPT, ATTACH_MAX_FILES, ATTACH_MAX_TOTAL_TEXT_BYTES, formatSize, ingestDataUrlImage, ingestFile } from './attachments'
+import { buildCanonical, enqueueStorageOp, isQuotaError, readStoredCanonical, writeStoredCanonical, type CanonicalConversation } from './chat_persist'
+import { type HistorySnapshot, type SettledEvent } from '@/services/ai/macro_agent/service'
 
 import { getVarsInstance } from '@/common/variables'
 import { captureScreenShot } from '@/modules/helper'
@@ -18,7 +21,7 @@ import { isFreeTierConsentPending } from '@/services/ai/uivision_free_tier'
 import { MacroAgentService } from '@/services/ai/macro_agent/service'
 import { ComputerUseMessageType } from '@/services/ai/computer_use/model'
 import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
-import { Button, Dropdown, Input, Tooltip } from 'antd'
+import { Button, Dropdown, Input, message, Modal, Tooltip } from 'antd'
 import { t } from '@/i18n'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 // Deep-path imports keep webpack from bundling the whole icon set (tree-shaking
@@ -47,6 +50,12 @@ interface AiChatState {
   // true right after the free-tier opt-in — greets once in the welcome screen
   freeTierJustChosen: boolean
   debugProviderChoice: boolean
+  // composer attachments — one ordered list, pending chips keep their slot
+  attachments: ConversationAttachment[]
+  dragOver: boolean
+  // open file-content modal (transcript file chips)
+  fileModal: { name: string; content: string; attachId: string } | null
+  isHydrated: boolean
 }
 
 interface AiChatStateProps {
@@ -127,6 +136,29 @@ const openImageFullSize = (dataUrl: string) => {
   }
 }
 
+// ingest rejection codes → literal t() keys (the audit cannot verify
+// dynamic keys, so the mapping lives HERE with literals)
+const attachErrorText = (code: 'imageTooLarge' | 'imageRead' | 'textTooLarge' | 'textRead' | 'unsupported', name: string): string => {
+  switch (code) {
+    case 'imageTooLarge': return t('aiChat.attachErrImageTooLarge', { name })
+    case 'imageRead': return t('aiChat.attachErrImageRead', { name })
+    case 'textTooLarge': return t('aiChat.attachErrTextTooLarge', { name })
+    case 'textRead': return t('aiChat.attachErrTextRead', { name })
+    default: return t('aiChat.attachErrUnsupported', { name })
+  }
+}
+
+// transcript file-chip meta line — built OUTSIDE JSX (audit hygiene) with an
+// i18n interpolation
+const fileMetaLabel = (a: ConversationAttachment): string => {
+  const size = formatSize(a.size)
+  if (typeof a.content !== 'string') return size
+  return t('aiChat.attachFileMeta', { count: String(a.content.split('\n').length), size })
+}
+
+// static glyph for text-file chips (constant, not an inline JSX string)
+const FILE_CHIP_GLYPH = 'TXT'
+
 // AI chat = macro assistant. The agent reads/edits the macro in the editor,
 // runs it through the player, inspects the page and iterates — it does not
 // click around via computer use (that mode was removed from the chat; the
@@ -141,12 +173,46 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // so an abandoned run resolving late cannot flip processRunning or drop an
   // error message into the fresh conversation
   runSeq = 0
+  // Current service turn identity is shared by every transcript row and the
+  // matching provider-history messages; quota trim uses it after hydrate.
+  activeHistoryTurnId: number | null = null
+  activeUiRunSeq: number | null = null
+  turnRunSeq = new Map<number, number>()
+  // Last history state that crossed the settled commit point. A live turn can
+  // mutate service.messages before it settles, so saves must use this snapshot.
+  committedSnapshot: HistorySnapshot | null = null
   // fixed per mount so the randomly picked creation chip in the welcome
   // screen doesn't change on every re-render
   welcomeChipSeed = Math.random()
   // stick-to-bottom: keep the newest message in view unless the user
   // scrolled up to read older ones (scrolling back down re-enables it)
   stickToBottom = true
+
+  // ------------------------------------------------------------ persist state
+  // producer generation (rev6): bumped by every newChat/clearChat/reset —
+  // a save captured before a reset must be dropped even when its callback
+  // runs afterwards; a settled event arriving AFTER a clear re-captures the
+  // NEW generation and saves the post-clear uiItems with the current history
+  saveGeneration = 0
+  saveTimer: ReturnType<typeof setTimeout> | null = null
+  // hydrate barrier: the bridge awaits this promise (ONE 5s deadline covers
+  // registration + hydrate) before any send_chat/new_chat acts
+  readyPromise: Promise<void> = Promise.resolve()
+  resolveReady: (() => void) = () => {}
+  hydrated = false
+  mounted = false
+  // monotonically increasing seq — fixes chip order across async ingests
+  attachmentSeq = 0
+  // In-flight file reads/decodes are cancellable when a pending chip is removed.
+  ingestControllers = new Map<string, AbortController>()
+  // Synchronous byte reservations prevent two text-file completions in one
+  // React batch from jointly exceeding the aggregate 500 KiB limit.
+  textAttachmentBytes = new Map<string, number>()
+  attachFileInput: HTMLInputElement | null = null
+  // element to hand focus back to when the file-content modal closes
+  fileChipFocusReturn: HTMLElement | null = null
+  // attachId of the chip whose modal is/was open (focus re-query target)
+  fileModalAttachId: string | null = null
 
   constructor(props: AiChatStateProps) {
     super(props)
@@ -160,7 +226,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     aiPromptText: ``,
     statusText: '',
     debugProviderChoice: window.location.hash === '#debugbluebutton',
-    freeTierJustChosen: false
+    freeTierJustChosen: false,
+    attachments: [],
+    dragOver: false,
+    fileModal: null,
+    isHydrated: false
   }
 
   // entry point for other parts of the app ("Fix with AI" in the status bar):
@@ -186,15 +256,20 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   }
 
   componentDidMount() {
+    this.mounted = true
     window.addEventListener('hashchange', this.onDebugHashChange)
+    // best-effort flush when the panel/tab goes away — the commit-point saves
+    // (turn settle + debounce) are the primary mechanism; this is a bonus
+    window.addEventListener('pagehide', this.onPageHide)
+    this.readyPromise = new Promise<void>((resolve) => { this.resolveReady = resolve })
     this.maybeConsumePrefill()
+    this.hydrateConversation()
     // the bridge drives THIS instance — the closures read live state, so the
     // handle never goes stale while the pane stays mounted (antd keeps
     // inactive panes mounted once activated)
     registerChatForBridge({
-      send: (p: string) => {
-        void this.send(p)
-      },
+      ready: this.readyPromise,
+      send: (p: string, attachments?: ConversationAttachment[]) => this.send(p, attachments),
       newChat: this.newChat,
       transcript: () => this.state.conversation,
       running: () => this.state.processRunning,
@@ -203,8 +278,86 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   }
 
   componentWillUnmount() {
+    this.mounted = false
     window.removeEventListener('hashchange', this.onDebugHashChange)
+    window.removeEventListener('pagehide', this.onPageHide)
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.cancelPendingAttachments()
     registerChatForBridge(null)
+  }
+
+  onPageHide = () => {
+    // best-effort only. Save the last settled service snapshot, never a live
+    // turn even if Stop already changed `running` to false.
+    if (this.hydrated && this.activeUiRunSeq == null) {
+      const snapshot = this.committedSnapshot || this.getMacroAgentService().exportHistorySnapshot()
+      this.commitSave(snapshot, this.saveGeneration)
+    }
+  }
+
+  // ------------------------------------------------------------ hydrate
+
+  hydrateConversation = async () => {
+    try {
+      const stored = await readStoredCanonical()
+      if (stored) {
+        // let importHistory decide (any shape — wrong versions must still
+        // toast the fallback, fallback row 1)
+        const service = this.getMacroAgentService()
+        const outcome = await service.importHistory(stored, service.currentSamplingKey())
+        if (outcome.status !== 'empty' && Array.isArray(stored.uiItems)) {
+          // Only images that passed scheme + real decode validation in
+          // importHistory may be rendered; raw canonical bytes are untrusted.
+          const images = outcome.images || {}
+          const items: ConversationItem[] = []
+          for (const it of stored.uiItems) {
+            if (!it || typeof it.sender !== 'string' || typeof it.message !== 'string') continue
+            // image refs resolve through the canonical images map (dims live
+            // there — never NaN); refs whose image died in validation are
+            // dropped (the fallback toast already told the user)
+            const atts: ConversationAttachment[] = (Array.isArray(it.attachments) ? it.attachments : [])
+              .map((a: any, idx: number) => {
+                const img = a && a.kind === 'image' ? images[a.id] : null
+                if (a && a.kind === 'image' && !img) return null
+                return {
+                  id: String(a.id || `hydrated_${idx}`),
+                  seq: Number(a.seq) || idx,
+                  kind: a.kind,
+                  name: String(a.name || 'file'),
+                  ...(a.size != null ? { size: Number(a.size) } : {}),
+                  status: 'ready' as const,
+                  ...(img ? { dataUrl: img.dataUrl, width: img.width, height: img.height } : {}),
+                  ...(a && typeof a.content === 'string' ? { content: a.content } : {})
+                }
+              })
+              .filter((a: any): a is ConversationAttachment => !!a)
+            items.push({
+              sender: it.sender,
+              message: it.message,
+              historyTurnId: typeof it.historyTurnId === 'number' && Number.isFinite(it.historyTurnId) && it.historyTurnId > 0 ? it.historyTurnId : 1,
+              ...(atts.length ? { attachments: atts } : {})
+            })
+          }
+          if (items.length) this.setState({ conversation: items })
+        }
+        // fallback toast applies to EVERY non-clean outcome — including the
+        // terminal row-1 empty (wrong version / unparsable), whose toastKey
+        // used to be swallowed here and left the user without any signal
+        if (outcome.toastKey) {
+          // the only toast key importHistory produces (literal — the i18n
+          // audit verifies literal keys only)
+          message.info(t('aiChat.attachHydrateFallback'))
+        }
+      }
+    } catch (e) {
+      // hydrate must NEVER block sending — an empty chat still works
+    }
+    this.committedSnapshot = this.getMacroAgentService().exportHistorySnapshot()
+    this.hydrated = true
+    if (this.mounted) {
+      await new Promise<void>((resolve) => this.setState({ isHydrated: true }, resolve))
+    }
+    this.resolveReady()
   }
 
   // "Open AI settings" links: settings live on the options page — one
@@ -303,71 +456,121 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       this.macroAgentService = new MacroAgentService({
         logMessage: this.appendMessage,
         shouldStop: () => !this.running,
-        captureScreenShotFunction
+        captureScreenShotFunction,
+        // snapshot-at-emit: the service fires this synchronously when a turn
+        // settles; the actual save runs only after send()'s handlers + React
+        // commit, guarded by runSeq and the producer generation
+        onSettled: (ev: SettledEvent) => this.handleSettled(ev)
       })
     }
     return this.macroAgentService
   }
 
-  addConversation = (sender: Sender, message: string, isError?: boolean, image?: ConversationImage) => {
-    // functional update — several log calls can land before a re-render, and
-    // spreading this.state.conversation would drop all but the last of them
+  addConversation = (sender: Sender, message: string, isError?: boolean, image?: ConversationImage, runSeq?: number, attachments?: ConversationAttachment[], historyTurnId?: number) => {
+    // Functional update — several log calls can land before a re-render, and
+    // spreading this.state.conversation would drop all but the last of them.
+    // Every row emitted during a run inherits the same persisted service turn.
+    const turnId = historyTurnId ?? this.activeHistoryTurnId ?? undefined
+    const uiRunSeq = runSeq ?? (turnId != null ? this.activeUiRunSeq ?? undefined : undefined)
     this.setState((prev) => ({
       conversation: [
         ...prev.conversation,
         {
           sender,
           message,
-          image
+          image,
+          ...(uiRunSeq != null ? { runSeq: uiRunSeq } : {}),
+          ...(turnId != null ? { historyTurnId: turnId } : {}),
+          ...(attachments && attachments.length ? { attachments } : {})
         }
       ]
     }))
     // scrolling happens in componentDidUpdate (stick-to-bottom)
   }
 
-  send = async (prompt_?: string) => {
-    const prompt = prompt_ || this.state.aiPromptText
-    if (this.state.processRunning || prompt === '') {
-      return
-    }
+  // Result codes for the bridge contract: resolve immediately after the run
+  // is ACCEPTED (never wait for the model's reply — send_chat polls get_chat).
+  // 'rejected:*' names the guard that refused, so the bridge can answer a
+  // SPECIFIC error instead of a generic one.
+  send = async (prompt_?: string, attachmentsOverride?: ConversationAttachment[]): Promise<'accepted' | 'rejected:loading' | 'rejected:running' | 'rejected:empty' | 'rejected:pending' | 'rejected:consent' | 'rejected'> => {
+    const prompt = (prompt_ != null ? prompt_ : this.state.aiPromptText)
+    const atts = attachmentsOverride || this.state.attachments
+    const text = typeof prompt === 'string' ? prompt : ''
+    const readyAtts = atts.filter((a) => a.status === 'ready')
+
+    // MUTABLE-REF reserve (rev6): this.running is an instance flag, not
+    // state — two send() calls in the same tick resolve exactly one winner
+    // (setState is batched and would let both through)
+    if (!this.hydrated) return 'rejected:loading'
+    if (this.running) return 'rejected:running'
+    if (text.trim() === '' && readyAtts.length === 0) return 'rejected:empty'
+    // pending attachments block sending — their bytes do not exist yet
+    if (atts.some((a) => a.status === 'pending')) return 'rejected:pending'
 
     // Reopen onboarding for review without resetting the saved provider or transcript.
-    if (prompt.trim().toLowerCase() === '#debugbluebutton') {
+    if (text.trim().toLowerCase() === '#debugbluebutton') {
       this.setState({ debugProviderChoice: true, aiPromptText: '' })
-      return
+      return 'accepted'
     }
-    if (this.state.debugProviderChoice) return
+    if (this.state.debugProviderChoice) return 'rejected'
 
     // QA hook: type debugshowaiprobanner to render the daily-limit error with
     // its AI PRO banner — the SAME error text and match path a real E703
     // takes, so what this shows is exactly what users get. No AI call is made.
-    if (prompt.trim().toLowerCase() === 'debugshowaiprobanner') {
+    if (text.trim().toLowerCase() === 'debugshowaiprobanner') {
       this.setState({ aiPromptText: '' })
       this.addConversation('Error', t('aiChat.debugLimit'), true)
-      return
+      return 'accepted'
     }
 
     // consent gate: without an explicit choice the default provider would be
     // the free tier, and nothing may be sent to its server before the opt-in
     if (isFreeTierConsentPending(this.props.config)) {
       this.addConversation('AI', t('aiChat.consentNeeded'))
-      return
+      return 'rejected:consent'
     }
 
-    this.addConversation('You', prompt)
     this.running = true
     const runSeq = ++this.runSeq
+    this.activeUiRunSeq = runSeq
+    this.activeHistoryTurnId = null
+    this.addConversation('You', text, undefined, undefined, runSeq, readyAtts)
+    this.textAttachmentBytes.clear()
     this.setState({
       processRunning: true,
       aiPromptText: '',
-      statusText: t('aiChat.starting')
+      statusText: t('aiChat.starting'),
+      attachments: []
     })
 
-    return this.getMacroAgentService()
-      .run(prompt)
+    // map UI attachments to the service contract (id/seq/kind/name/bytes)
+    const serviceAtts = readyAtts.map((a) => ({
+      id: a.id,
+      seq: a.seq,
+      kind: a.kind,
+      name: a.name,
+      ...(a.size != null ? { size: a.size } : {}),
+      ...(a.dataUrl ? { dataUrl: a.dataUrl } : {}),
+      ...(a.width != null ? { width: a.width } : {}),
+      ...(a.height != null ? { height: a.height } : {}),
+      ...(typeof a.content === 'string' ? { content: a.content } : {})
+    }))
+
+    this.getMacroAgentService()
+      .run(text, serviceAtts, (historyTurnId) => {
+        this.activeHistoryTurnId = historyTurnId
+        this.turnRunSeq.set(historyTurnId, runSeq)
+        this.setState((prev) => ({
+          conversation: prev.conversation.map((item) =>
+            item.sender === 'You' && item.runSeq === runSeq ? { ...item, historyTurnId } : item
+          )
+        }))
+      })
       .then(() => {
         if (runSeq !== this.runSeq) return
         this.running = false
+        this.activeHistoryTurnId = null
+        this.activeUiRunSeq = null
         this.setState({ processRunning: false, statusText: '' })
       })
       .catch((error) => {
@@ -376,7 +579,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         this.running = false
         this.setState({ processRunning: false, statusText: '' })
         this.addConversation('Error', error.message, true)
+        this.activeHistoryTurnId = null
+        this.activeUiRunSeq = null
       })
+    // resolve NOW — the turn continues in the background (settled event saves)
+    return 'accepted'
   }
 
   stop = () => {
@@ -387,23 +594,325 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // works during a run too: the click means "abandon this run and start
   // fresh" — the service's generation bump silences whatever is still in
   // flight (API response, remaining tool calls)
-  newChat = () => {
+  newChat = async () => {
+    if (!this.hydrated) await this.readyPromise
+    if (!this.mounted) return
     this.running = false
+    this.activeHistoryTurnId = null
+    this.activeUiRunSeq = null
+    this.turnRunSeq.clear()
+    this.cancelPendingAttachments()
     this.runSeq++
-    this.getMacroAgentService().createNewChat()
-    this.setState({
+    // producer barrier: every pending debounce/settled save captured before
+    // this point is dropped by the generation check before enqueue
+    this.saveGeneration++
+    const service = this.getMacroAgentService()
+    service.createNewChat()
+    const resetSnapshot = service.exportHistorySnapshot()
+    this.committedSnapshot = resetSnapshot
+    const stateCommitted = new Promise<void>((resolve) => this.setState({
       conversation: [],
       processRunning: false,
-      statusText: ''
-    })
+      aiPromptText: '',
+      statusText: '',
+      attachments: [],
+      fileModal: null
+    }, resolve))
+    // persist the reset immediately (serial queue — ordered after anything
+    // already enqueued; snapshot AFTER createNewChat is the empty history,
+    // uiItems empty EXPLICITLY — state has not flushed yet in this event)
+    this.commitSave(resetSnapshot, this.saveGeneration, [])
+    await stateCommitted
   }
 
   // wipe only the visible transcript — the agent keeps its session/context
   // (unlike newChat, which starts a fresh conversation with the model)
-  clearChat = () => {
-    this.setState({
-      conversation: []
-    })
+  clearChat = async () => {
+    if (!this.hydrated) await this.readyPromise
+    if (!this.mounted) return
+    // producer barrier + immediate save of the post-clear canonical: uiItems
+    // empty, serviceMessages kept — reopening shows an empty transcript while
+    // the agent still remembers (documented difference from newChat)
+    this.saveGeneration++
+    const stateCommitted = new Promise<void>((resolve) => this.setState({
+      conversation: [],
+      fileModal: null
+    }, resolve))
+    const service = this.getMacroAgentService()
+    const snapshot = this.activeUiRunSeq == null
+      ? service.exportHistorySnapshot()
+      : (this.committedSnapshot || service.exportHistorySnapshot())
+    if (this.activeUiRunSeq == null) this.committedSnapshot = snapshot
+    this.commitSave(snapshot, this.saveGeneration, [])
+    await stateCommitted
+  }
+
+  // ------------------------------------------------------------ persist
+
+  // snapshot-at-emit consumer: the service already captured the history
+  // synchronously; wait one macrotask so send()'s success/error handlers run
+  // and React commits the turn's LAST items (incl. the catch-path error item),
+  // then save — unless the turn was abandoned (runSeq moved) in between.
+  handleSettled = (ev: SettledEvent) => {
+    if (!this.mounted) return
+    // The service snapshot is already committed at emit time. Publish it now
+    // so a clearChat racing the React callback can save this exact boundary.
+    this.committedSnapshot = ev.snapshot
+    const genAtSettle = this.saveGeneration
+    const settledRunSeq = this.turnRunSeq.get(ev.turnId)
+    setTimeout(() => {
+      if (!this.mounted || genAtSettle !== this.saveGeneration) return
+      // A later turn may already be running. Save this event's exact UI prefix,
+      // excluding later in-flight transcript items instead of discarding the
+      // earlier settled snapshot.
+      const committedItems = this.state.conversation.filter((item) => {
+        if (item.historyTurnId != null) return item.historyTurnId <= ev.turnId
+        if (item.runSeq != null && settledRunSeq != null) return item.runSeq <= settledRunSeq
+        return true
+      })
+      this.commitSave(ev.snapshot, genAtSettle, committedItems)
+    }, 0)
+  }
+
+  // the ONLY enqueue path. gen must match the CURRENT producer generation
+  // (checked again inside the queued op — a reset enqueues after us).
+  // In-flight turn items are EXCLUDED from the snapshot merge (B1a): a
+  // message the model may not remember yet never survives a panel close.
+  commitSave = (snapshot: HistorySnapshot, gen: number, uiItemsOverride?: ConversationItem[]) => {
+    if (!this.mounted) return
+    if (gen !== this.saveGeneration) return
+    // uiItemsOverride: newChat/clearChat call this INSIDE a React event —
+    // this.state.conversation is still the PRE-RESET array until the batch
+    // flushes, so the reset passes its own empty list explicitly
+    const items = uiItemsOverride != null
+      ? uiItemsOverride
+      : this.activeUiRunSeq != null
+        ? this.state.conversation.filter((it) => it.runSeq == null || it.runSeq !== this.activeUiRunSeq)
+        : this.state.conversation
+    const canonical = buildCanonical(snapshot, items)
+    enqueueStorageOp(async () => {
+      if (gen !== this.saveGeneration) return // reset raced us — the reset's own save follows
+      try {
+        await writeStoredCanonical(canonical)
+      } catch (e) {
+        if (isQuotaError(e)) {
+          this.quotaTrimAndRetry(gen, 1)
+        } else {
+          // storage error (not quota) — keep attachments, do not trim in vain
+          message.error(t('aiChat.attachSaveFailed'))
+        }
+      }
+    }).catch(() => { /* queue op already handled its own errors */ })
+  }
+
+  // Quota fallback: level 1 — trim user-attached images one by one (oldest
+  // first; service + uiItems stay in sync via the attachId); level 2 — drop
+  // whole oldest turns; then retry ≤2. Exhausted → keep in RAM + toast,
+  // NEVER claim persistence.
+  quotaTrimAndRetry = (gen: number, attempt: number) => {
+    if (!this.mounted || gen !== this.saveGeneration) return
+    // Never mutate live provider history while a turn is still producing it.
+    if (this.activeUiRunSeq != null) {
+      message.error(t('aiChat.attachSaveFailed'))
+      return
+    }
+    if (attempt > 2) {
+      message.error(t('aiChat.attachSaveFailed'))
+      return
+    }
+    const service = this.getMacroAgentService()
+    const trimmedId = service.trimOldestAttachment()
+    if (trimmedId) {
+      // sync the visible transcript: drop that attachment's chips/refs
+      this.setState((prev) => ({
+        conversation: prev.conversation.map((it) => {
+          if (!it.attachments) return it
+          const kept = it.attachments.filter((a) => a.id !== trimmedId)
+          return kept.length === it.attachments.length ? it : { ...it, attachments: kept }
+        })
+      }))
+      message.info(t('aiChat.attachQuotaTrimmed'))
+    } else {
+      // no attachments left — level 2: drop the OLDEST WHOLE service turn,
+      // then remove only UI rows carrying the same persisted turn identity.
+      const droppedTurnId = service.trimOldestTurnRange()
+      if (droppedTurnId == null) {
+        message.error(t('aiChat.attachSaveFailed'))
+        return
+      }
+      this.setState((prev) => ({
+        conversation: prev.conversation.filter((it) => it.historyTurnId !== droppedTurnId)
+      }))
+      message.info(t('aiChat.attachQuotaTrimmed'))
+    }
+    // retry the save with the freshly trimmed live state
+    const retry = () => {
+      if (!this.mounted) return
+      if (gen !== this.saveGeneration) return
+      const snapshot = service.exportHistorySnapshot()
+      this.committedSnapshot = snapshot
+      const canonical = buildCanonical(snapshot, this.state.conversation)
+      enqueueStorageOp(async () => {
+        if (gen !== this.saveGeneration) return
+        try {
+          await writeStoredCanonical(canonical)
+        } catch (e) {
+          if (isQuotaError(e)) this.quotaTrimAndRetry(gen, attempt + 1)
+          else message.error(t('aiChat.attachSaveFailed'))
+        }
+      }).catch(() => {})
+    }
+    setTimeout(retry, 0)
+  }
+
+  // ------------------------------------------------------------ attachments
+
+  totalTextBytes = () => Array.from(this.textAttachmentBytes.values()).reduce((n, bytes) => n + bytes, 0)
+
+  cancelPendingAttachments = () => {
+    for (const controller of this.ingestControllers.values()) controller.abort()
+    this.ingestControllers.clear()
+    this.textAttachmentBytes.clear()
+  }
+
+  // ingress funnel for picker/drop/paste — creates pending chips immediately
+  // (seq keeps their order) and swaps each with the ingest result. Rejected
+  // files toast per-file; valid siblings stay.
+  addAttachmentFiles = (files: File[]) => {
+    if (!files.length) return
+    const accepted: File[] = []
+    for (const file of files) {
+      if (this.state.attachments.length + accepted.length >= ATTACH_MAX_FILES) {
+        message.warning(t('aiChat.attachErrTooMany'))
+        continue
+      }
+      accepted.push(file)
+    }
+    for (const file of accepted) {
+      const seq = ++this.attachmentSeq
+      const pendingId = `pending_${seq}`
+      const controller = new AbortController()
+      const chip: ConversationAttachment = {
+        id: pendingId,
+        seq,
+        kind: /\.(png|jpe?g|webp|gif)$/i.test(file.name || '') ? 'image' : 'file',
+        name: file.name || 'paste',
+        size: file.size,
+        status: 'pending'
+      }
+      this.ingestControllers.set(pendingId, controller)
+      this.setState((prev) => ({ attachments: [...prev.attachments, chip] }))
+      ingestFile(file, seq, controller.signal)
+        .then((outcome) => {
+          if (controller.signal.aborted) return
+          if (!outcome.ok) {
+            this.setState((prev) => ({ attachments: prev.attachments.filter((a) => a.id !== pendingId) }))
+            message.warning(attachErrorText(outcome.errorKey, outcome.name || file.name || 'file'))
+            return
+          }
+          if (outcome.attachment.kind === 'file') {
+            // Count UTF-8 source bytes, not UTF-16 code units. Reserve before
+            // setState so simultaneous completions cannot both pass the cap.
+            const byteCount = outcome.attachment.size ?? file.size
+            if (this.totalTextBytes() + byteCount > ATTACH_MAX_TOTAL_TEXT_BYTES) {
+              this.setState((prev) => ({ attachments: prev.attachments.filter((a) => a.id !== pendingId) }))
+              message.warning(t('aiChat.attachErrTotalTooLarge'))
+              return
+            }
+            this.textAttachmentBytes.set(pendingId, byteCount)
+          }
+          this.setState((prev) => ({
+            attachments: prev.attachments.map((a) => a.id === pendingId ? outcome.attachment : a)
+          }), () => {
+            if (outcome.attachment.kind !== 'file') return
+            const bytes = this.textAttachmentBytes.get(pendingId)
+            this.textAttachmentBytes.delete(pendingId)
+            if (bytes != null && this.state.attachments.some((a) => a.id === outcome.attachment.id)) {
+              this.textAttachmentBytes.set(outcome.attachment.id, bytes)
+            }
+          })
+        })
+        .catch((error) => {
+          if (controller.signal.aborted || (error && error.name === 'AbortError')) return
+          this.textAttachmentBytes.delete(pendingId)
+          this.setState((prev) => ({ attachments: prev.attachments.filter((a) => a.id !== pendingId) }))
+          message.warning(attachErrorText('textRead', file.name || 'file'))
+        })
+        .finally(() => {
+          if (this.ingestControllers.get(pendingId) === controller) this.ingestControllers.delete(pendingId)
+        })
+    }
+  }
+
+  removeAttachment = (id: string) => {
+    const controller = this.ingestControllers.get(id)
+    if (controller) {
+      controller.abort()
+      this.ingestControllers.delete(id)
+    }
+    this.textAttachmentBytes.delete(id)
+    this.setState((prev) => ({ attachments: prev.attachments.filter((a) => a.id !== id) }))
+  }
+
+  onComposerPaste = (e: React.ClipboardEvent) => {
+    const items = e.clipboardData && (e.clipboardData as any).items
+    if (!items) return
+    const files: File[] = []
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      if (it.kind === 'file') {
+        const f = it.getAsFile()
+        if (f) files.push(f)
+      }
+    }
+    if (files.length) {
+      const pastedText = e.clipboardData.getData('text/plain')
+      const textarea = e.currentTarget as HTMLTextAreaElement
+      e.preventDefault()
+      if (pastedText) {
+        const current = this.state.aiPromptText
+        const start = textarea.selectionStart == null ? current.length : textarea.selectionStart
+        const end = textarea.selectionEnd == null ? start : textarea.selectionEnd
+        const next = current.slice(0, start) + pastedText + current.slice(end)
+        const cursor = start + pastedText.length
+        this.setState({ aiPromptText: next }, () => {
+          textarea.focus()
+          textarea.setSelectionRange(cursor, cursor)
+        })
+      }
+      // A mixed clipboard keeps both routes: file items become chips, plain
+      // text is inserted at the current composer selection.
+      this.addAttachmentFiles(files)
+    }
+  }
+
+  onComposerDragOver = (e: React.DragEvent) => {
+    // only react to real file drags — text selections dropped on the chat
+    // must do nothing at all (default behavior inserts them nowhere here)
+    const types = e.dataTransfer && e.dataTransfer.types
+    if (!types || !Array.from(types).includes('Files')) return
+    e.preventDefault()
+    this.setState({ dragOver: true })
+  }
+
+  onComposerDragLeave = () => {
+    this.setState({ dragOver: false })
+  }
+
+  onComposerDrop = (e: React.DragEvent) => {
+    const types = e.dataTransfer && e.dataTransfer.types
+    if (!types || !Array.from(types).includes('Files')) return // text selection — ignore silently
+    e.preventDefault()
+    this.setState({ dragOver: false })
+    const files = Array.from(e.dataTransfer.files || [])
+    this.addAttachmentFiles(files)
+  }
+
+  canSendNow = (): boolean => {
+    if (!this.hydrated || this.running) return false
+    const atts = this.state.attachments
+    if (atts.some((a) => a.status === 'pending')) return false
+    return this.state.aiPromptText.trim() !== '' || atts.some((a) => a.status === 'ready')
   }
 
   chooseFreeTier = () => {
@@ -561,6 +1070,17 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     )
   }
 
+  restoreFileChipFocus = () => {
+    const targetId = this.fileModalAttachId
+    const captured = this.fileChipFocusReturn
+    const target = (targetId ? document.querySelector(`[data-attach-id="${targetId}"]`) : null) ||
+      (captured && captured.isConnected ? captured : null) ||
+      document.querySelector('.chat-footer textarea') || this.conversationRef.current
+    if (target instanceof HTMLElement) target.focus()
+    this.fileChipFocusReturn = null
+    this.fileModalAttachId = null
+  }
+
   render() {
     return (
       <>
@@ -617,13 +1137,70 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                       crop, and this is the moment the user can catch it */}
                   {item.image ? (
                     <div className="ai-vision-image">
-                      <img
-                        src={item.image.dataUrl}
-                        style={visionImageStyle(item.image)}
-                        alt={item.message}
+                      <button
+                        type="button"
+                        className="ai-image-open-button"
+                        aria-label={t('aiChat.imageTitle')}
                         title={t('aiChat.imageTitle')}
                         onClick={() => openImageFullSize(item.image!.dataUrl)}
-                      />
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                            e.preventDefault()
+                            openImageFullSize(item.image!.dataUrl)
+                          }
+                        }}
+                      >
+                        <img src={item.image.dataUrl} style={visionImageStyle(item.image)} alt={item.message} />
+                      </button>
+                    </div>
+                  ) : null}
+                  {/* user attachments, seq order: images inline (same tab-
+                      full-size affordance as vision crops), text files as a
+                      chip that opens a scrollable content modal */}
+                  {item.attachments && item.attachments.length ? (
+                    <div className="ai-message-attachments">
+                      {item.attachments.map((a) =>
+                        a.kind === 'image' && a.dataUrl ? (
+                          <button
+                            key={a.id}
+                            type="button"
+                            className="ai-image-open-button"
+                            data-attach-id={a.id}
+                            aria-label={t('aiChat.attachImageOpenAria', { name: a.name })}
+                            title={t('aiChat.imageTitle')}
+                            onClick={() => openImageFullSize(a.dataUrl!)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                                e.preventDefault()
+                                openImageFullSize(a.dataUrl!)
+                              }
+                            }}
+                          >
+                            <img
+                              className="ai-message-attach-image"
+                              src={a.dataUrl}
+                              width={a.width || undefined}
+                              height={a.height || undefined}
+                              alt={a.name}
+                            />
+                          </button>
+                        ) : (
+                          <button
+                            key={a.id}
+                            className="ai-message-attach-file"
+                            data-attach-id={a.id}
+                            aria-label={t('aiChat.attachFileChipAria', { name: a.name })}
+                            onClick={(ev) => {
+                              this.fileChipFocusReturn = ev.currentTarget
+                              this.fileModalAttachId = a.id
+                              this.setState({ fileModal: { name: a.name, content: a.content || '', attachId: a.id } })
+                            }}
+                          >
+                            <span className="ai-attach-file-name">{a.name}</span>
+                            <span className="ai-attach-file-meta">{fileMetaLabel(a)}</span>
+                          </button>
+                        )
+                      )}
                     </div>
                   ) : null}
                 </div>
@@ -637,7 +1214,58 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             </div>
           ) : null}
         </div>
-        <div className="chat-footer">
+        <div
+          className="chat-footer"
+          onDragOver={this.onComposerDragOver}
+          onDragLeave={this.onComposerDragLeave}
+          onDrop={this.onComposerDrop}
+        >
+          {this.state.dragOver ? (
+            <div className="ai-attach-drop-overlay" role="status">{t('aiChat.attachDropOverlay')}</div>
+          ) : null}
+          <input
+            ref={(el) => { this.attachFileInput = el }}
+            type="file"
+            multiple
+            accept={ATTACH_ACCEPT}
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const files = Array.from(e.target.files || [])
+              this.addAttachmentFiles(files)
+              e.target.value = '' // allow re-picking the same file
+            }}
+          />
+          {this.state.attachments.length ? (
+            <div className="ai-attach-chips" aria-live="polite">
+              {this.state.attachments.map((a) => (
+                <div key={a.id} className={`ai-attach-chip ${a.status}`} title={a.name}>
+                  {a.kind === 'image' && a.dataUrl ? (
+                    <img className="ai-attach-thumb" src={a.dataUrl} alt={a.name} />
+                  ) : (
+                    <span className="ai-attach-thumb ai-attach-file-icon">{FILE_CHIP_GLYPH}</span>
+                  )}
+                  <span className="ai-attach-chip-body">
+                    {a.status === 'pending' ? (
+                      <span className="ai-attach-chip-name">{t('aiChat.attachPending', { name: a.name })}</span>
+                    ) : (
+                      <span className="ai-attach-chip-name">{a.name}</span>
+                    )}
+                    {a.size != null ? <span className="ai-attach-chip-size">{formatSize(a.size)}</span> : null}
+                  </span>
+                  <Button
+                    className="ai-attach-chip-remove"
+                    shape="circle"
+                    size="small"
+                    type="text"
+                    aria-label={t('aiChat.attachChipRemoveAria', { name: a.name })}
+                    onClick={() => this.removeAttachment(a.id)}
+                  >
+                    ×
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <Input.TextArea
             className="chat-input"
             aria-label={t('aiChat.composerAria')}
@@ -645,6 +1273,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             autoSize={{ minRows: 1, maxRows: 6 }}
             value={this.state.aiPromptText}
             onChange={(e) => this.setState({ aiPromptText: e.target.value })}
+            onPaste={this.onComposerPaste}
             onKeyDown={(e) => {
               // Enter sends, Shift+Enter inserts a newline
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -656,10 +1285,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
           <div className="chat-actions">
             <Dropdown trigger={['click']} placement="topLeft" menu={{
               items: [
-                { key: 'new', label: this.state.processRunning ? t('aiChat.newChatRunning') : t('aiChat.newChat') },
-                { key: 'clear', label: t('aiChat.clearChat'), disabled: this.state.conversation.length === 0 }
+                { key: 'attach', label: (<Tooltip title={t('aiChat.attachTooltip')}><span>{t('aiChat.attachMenuItem')}</span></Tooltip>) },
+                { key: 'new', label: this.state.processRunning ? t('aiChat.newChatRunning') : t('aiChat.newChat'), disabled: !this.state.isHydrated },
+                { key: 'clear', label: t('aiChat.clearChat'), disabled: !this.state.isHydrated || this.state.conversation.length === 0 }
               ],
               onClick: ({ key }) => {
+                if (key === 'attach' && this.attachFileInput) this.attachFileInput.click()
                 if (key === 'new') this.newChat()
                 if (key === 'clear') this.clearChat()
               }
@@ -689,7 +1320,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                   aria-label={t('aiChat.send')}
                   shape="circle"
                   type="primary"
-                  disabled={this.state.aiPromptText.trim() === ''}
+                  disabled={!this.canSendNow()}
                   onClick={() => {
                     this.send()
                   }}
@@ -700,6 +1331,19 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             )}
           </div>
         </div>
+        <Modal
+          open={!!this.state.fileModal}
+          title={this.state.fileModal ? this.state.fileModal.name : ''}
+          focusTriggerAfterClose={false}
+          afterClose={this.restoreFileChipFocus}
+          onCancel={() => this.setState({ fileModal: null })}
+          footer={null}
+          width={520}
+        >
+          {this.state.fileModal ? (
+            <pre className="ai-attach-file-content" tabIndex={0}>{this.state.fileModal.content}</pre>
+          ) : null}
+        </Modal>
       </>
     )
   }

@@ -11,10 +11,38 @@ export interface ConversationImage {
   height: number
 }
 
+// A user-attached file or image (composer picker / drag-drop / paste / MCP
+// image_data). One ordered attachment list per message — `seq` fixes the
+// position while async processing (decode/resize/read) completes out of
+// order; `status` gates sending (pending attachments block the send button).
+export interface ConversationAttachment {
+  id: string
+  seq: number
+  kind: 'image' | 'file'
+  name: string
+  size?: number
+  status: 'pending' | 'ready' | 'error'
+  dataUrl?: string
+  width?: number
+  height?: number
+  // text file contents — kept on the item so canonical v3 uiItems can rebuild
+  // a text-only context after a provider switch
+  content?: string
+  errorKey?: string
+}
+
 export interface ConversationItem {
   sender: Sender
   message: string
   image?: ConversationImage
+  attachments?: ConversationAttachment[]
+  // the send() runSeq of the turn that produced this item — the persist layer
+  // uses it to EXCLUDE in-flight turn items from snapshots (a message the
+  // model may not remember yet must never survive a panel close)
+  runSeq?: number
+  // service-history turn id persisted alongside the UI item; independent of
+  // runSeq, which is only the current component's stale-promise guard
+  historyTurnId?: number
 }
 
 export class AiConversation {

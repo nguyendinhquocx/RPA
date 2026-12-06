@@ -101,7 +101,7 @@
     "file": "src/containers/sidepanel/components/ai_chat/index.tsx",
     "string": "AI PRO",
     "reason": "product plan name (brand) — link label stays",
-    "line": 604,
+    "line": 1124,
     "kind": "jsx-text"
   },
   {

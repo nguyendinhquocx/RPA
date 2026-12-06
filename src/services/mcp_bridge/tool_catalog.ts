@@ -139,12 +139,12 @@ export const TOOL_CATALOG: ToolCatalogEntry[] = [
   {
     name: 'send_chat',
     group: 'AI chat & cấu hình',
-    desc_vi: 'Gửi tin nhắn vào AI Chat thật trong panel — trả ngay; poll get_chat để xem kết quả.'
+    desc_vi: 'Gửi tin nhắn vào AI Chat thật trong panel — trả ngay; poll get_chat để xem kết quả. Có thể đính ảnh thật qua image_path (đường dẫn tuyệt đối tới PNG/JPEG/GIF/WebP, ≤2.5 MiB).'
   },
   {
     name: 'get_chat',
     group: 'AI chat & cấu hình',
-    desc_vi: 'Đọc hội thoại AI Chat và trạng thái đang chạy (chỉ text, bỏ ảnh).'
+    desc_vi: 'Đọc hội thoại AI Chat và trạng thái đang chạy (chỉ text; ảnh/tệp đính kèm hiện placeholder, không trả nội dung).'
   },
   {
     name: 'get_ai_settings',

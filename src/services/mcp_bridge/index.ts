@@ -18,6 +18,7 @@ import { store } from '@/redux'
 import { getStorageManager } from '@/services/storage'
 import { DEFAULT_MACRO_AGENT_SYSTEM_PROMPT } from '@/services/ai/macro_agent/service'
 import { getChatForBridge } from '@/containers/sidepanel/components/ai_chat/bridge_hook'
+import { ingestDataUrlImage } from '@/containers/sidepanel/components/ai_chat/attachments'
 import { isDevTestBrowser } from './detect'
 import { getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { PRO_KEY_CONFIG_NAME } from '@/services/ai/uivision_free_tier'
@@ -191,6 +192,9 @@ class McpBridgeClient {
         devBrowser: this.devBrowser,
         client: 'uivision-extension',
         version: (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '',
+        // Explicit capability from the extension process. A new Node bridge
+        // cannot assume this browser has loaded code that understands image_data.
+        features: ['send_chat.image_data.v1'],
         // native Desktop Automation host version ('' = not installed /
         // unknown yet) — the probe fills it shortly after startup, and the
         // bridge shows it in bridge_status for external runners
@@ -671,29 +675,91 @@ class McpBridgeClient {
             reply({ text: 'Error: send_chat needs a "message" string.', isError: true })
             break
           }
+          // fail-closed: receiving a RAW image_path means the MCP bridge owner
+          // (the node process) predates image_path support — it forwards args
+          // it cannot convert instead of an image_data dataURL. Text would be
+          // sent while the image silently vanishes (false success).
+          if (call.args && typeof call.args.image_path === 'string' && call.args.image_path.trim()) {
+            reply({ text: 'Error: your MCP bridge is an OLDER version that cannot attach images — restart the MCP server after updating the Ui.Vision extension, then retry send_chat with image_path.', isError: true })
+            break
+          }
+          const imageData = call.args && call.args.image_data
+          if (imageData !== undefined && typeof imageData !== 'string') {
+            reply({ text: 'Error: send_chat image_data must be a string dataURL.', isError: true })
+            break
+          }
+          if (imageData && !/^data:image\//i.test(imageData)) {
+            reply({ text: 'Error: send_chat image_data must be a data:image/... dataURL.', isError: true })
+            break
+          }
+          const b64 = imageData ? imageData.slice(imageData.indexOf(',') + 1) : ''
+          // exact decoded-byte count: base64 length alone rounds UP by up to
+          // 2 bytes of padding — a file exactly at the 2,621,440-byte cap
+          // would be rejected off-by-two
+          const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0
+          const decodedBytes = Math.floor(b64.length / 4) * 3 - padding
+          if (imageData && decodedBytes > 2.5 * 1024 * 1024) {
+            reply({ text: 'Error: the attached image exceeds the 2.5 MiB decoded-bytes limit — resize it and retry.', isError: true })
+            break
+          }
           store.dispatch(act.updateUI({ sidebarTab: 'AiChat' }) as any)
-          // the pane mounts on first activation of its tab — let React commit
-          await new Promise((resolve) => setTimeout(resolve, 300))
-          const chat = getChatForBridge()
+          // readiness contract: ONE shared 5s deadline covers BOTH the pane
+          // mounting AND the persisted conversation hydrating — no message is
+          // ever sent before the reopened chat has its memory back
+          const deadline = Date.now() + 5000
+          let chat = getChatForBridge()
+          while (!chat && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            chat = getChatForBridge()
+          }
           if (!chat) {
             reply({ text: 'Error: the AI Chat pane did not mount — is the side panel open?', isError: true })
             break
           }
+          const readyState = await Promise.race([
+            chat.ready.then(() => 'ok' as const),
+            new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), Math.max(0, deadline - Date.now())))
+          ])
+          if (readyState !== 'ok') {
+            reply({ text: 'Error: the conversation is still loading — try again in a moment.', isError: true })
+            break
+          }
           const wantsNewChat = !!(call.args && call.args.new_chat)
+          if (wantsNewChat) {
+            // newChat waits for hydration and for React to commit the reset;
+            // no timing guess can race the old transcript into this send.
+            await chat.newChat()
+          }
           if (chat.running() && !wantsNewChat) {
             reply({ text: 'Error: a chat run is already in progress — poll get_chat until running:false, or pass new_chat:true to abandon it.', isError: true })
             break
           }
-          if (wantsNewChat) {
-            chat.newChat()
-            // newChat() clears processRunning via setState, but send() reads
-            // this.state SYNCHRONOUSLY — calling it in the same tick sees the
-            // stale processRunning=true and silently no-ops (observed: a
-            // benchmark task "ran" for 12 minutes as an empty conversation).
-            // Give React a beat to flush before sending.
-            await new Promise((resolve) => setTimeout(resolve, 400))
+          // image_data → a ready attachment chip (decode + dims + resize here,
+          // exactly like a user-pasted image)
+          let attachments
+          if (imageData) {
+            const ingested = await ingestDataUrlImage(imageData, 0)
+            if (!ingested.ok) {
+              reply({ text: `Error: the attached image was rejected (${ingested.errorKey}) — check format (PNG/JPEG/GIF/WebP) and size (≤2.5 MiB decoded).`, isError: true })
+              break
+            }
+            attachments = [ingested.attachment]
           }
-          chat.send(msg)
+          // send() resolves right after ACCEPTANCE; the turn keeps running in
+          // the background — poll get_chat until running:false. Two send_chat
+          // calls in the same tick resolve exactly one 'accepted' (the other
+          // sees the mutable running flag and refuses with a specific error).
+          const sendResult = await chat.send(msg, attachments)
+          if (sendResult !== 'accepted') {
+            const reason =
+              sendResult === 'rejected:loading' ? 'the conversation is still loading — retry in a moment.'
+                : sendResult === 'rejected:running' ? 'a chat run is already in progress — poll get_chat until running:false.'
+                  : sendResult === 'rejected:pending' ? 'attachments are still processing — retry in a moment.'
+                    : sendResult === 'rejected:consent' ? 'the AI provider needs a one-time setup choice in the panel.'
+                      : 'the message is empty (no text and no attachment).'
+            reply({ text: `Error: send_chat was refused — ${reason}`, isError: true })
+            break
+          }
           reply({ text: 'Chat message sent — the agent is running. Poll get_chat; running:false means the turn finished.' })
           break
         }
@@ -704,7 +770,15 @@ class McpBridgeClient {
             break
           }
           const items = chat.transcript()
-          const lines = items.map((it) => `${it.sender}: ${it.message}`).join('\n')
+          // attachments appear as literal placeholders — never bytes or file
+          // contents cross this boundary
+          const escapePlaceholderName = (n: string) => String(n || 'file').replace(/[\u0000-\u001f\u007f]/g, ' ')
+          const lines = items.map((it) => {
+            const atts = (it.attachments || [])
+              .map((a) => (a.kind === 'image' ? `[ảnh: ${escapePlaceholderName(a.name)}]` : `[tệp: ${escapePlaceholderName(a.name)}]`))
+              .join(' ')
+            return `${it.sender}: ${it.message}${atts ? ` ${atts}` : ''}`
+          }).join('\n')
           reply({ text: `running: ${chat.running()}\n--- transcript, ${items.length} items ---\n${lines}` })
           break
         }

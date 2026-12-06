@@ -27,8 +27,11 @@ const os = require('os')
 const path = require('path')
 const crypto = require('crypto')
 const { WebSocketServer } = require('ws')
+const { readImageFileAsDataUrl } = require('./image_path_reader')
 
 const VERSION = '1.7.18'
+const EXTENSION_IMAGE_DATA_FEATURE = 'send_chat.image_data.v1'
+const hasImageDataFeature = (conn) => !!(conn && Array.isArray(conn.features) && conn.features.includes(EXTENSION_IMAGE_DATA_FEATURE))
 
 // Which MCP client launched this bridge — best effort from the parent
 // process name, so the extension's MCP strip can say "LM Studio connected"
@@ -477,12 +480,13 @@ const TOOLS = [
   {
     name: 'send_chat',
     description:
-      'Sends a message to the REAL in-panel AI Chat — the configured chat model runs it with its own agent tools, exactly as if a user had typed it. Returns immediately; a chat run takes minutes, so poll get_chat until it reports running:false. For self-testing the chat agent end-to-end.',
+      'Sends a message to the REAL in-panel AI Chat — the configured chat model runs it with its own agent tools, exactly as if a user had typed it. Returns immediately; a chat run takes minutes, so poll get_chat until it reports running:false. For self-testing the chat agent end-to-end. image_path (optional) attaches a real image file to the message (≤2.5 MiB decoded, PNG/JPEG/GIF/WebP) — the model SEES it; errors are fail-closed and never echo the file path.',
     inputSchema: {
       type: 'object',
       properties: {
         message: { type: 'string', description: 'The chat message, verbatim as a user would type it' },
         new_chat: { type: 'boolean', description: 'Start a fresh conversation first (abandons any run in progress)' },
+        image_path: { type: 'string', description: 'Optional ABSOLUTE path to an image file (PNG/JPEG/GIF/WebP, ≤2.5 MiB decoded) attached alongside the message. The bridge reads it, validates the magic bytes and forwards image data to the chat — the model actually sees the image. Older extension builds reject the call with an upgrade hint instead of silently dropping the image.' },
         ...WHY
       },
       required: ['message']
@@ -490,8 +494,8 @@ const TOOLS = [
   },
   {
     name: 'get_chat',
-    description:
-      'Returns the in-panel AI Chat transcript and whether a run is in progress (running:true/false). Poll this after send_chat; the transcript is text-only (inline images are omitted).',
+      description:
+      'Returns the in-panel AI Chat transcript and whether a run is in progress (running:true/false). Poll this after send_chat; the transcript is text only — attached images/files appear as literal placeholders ([ảnh: <tên>] / [tệp: <tên>]) with NO bytes and NO file contents.',
     inputSchema: { type: 'object', properties: { ...WHY }, required: [] }
   },
   {
@@ -979,6 +983,9 @@ const onConnection = (ws, req) => {
           family,
           version: msg.version || '',
           xmoduleVersion: msg.xmoduleVersion || '',
+          // Capability is advertised by the extension process itself. Bridge
+          // version alone cannot prove that the selected browser loaded this feature.
+          features: Array.isArray(msg.features) ? msg.features.filter((f) => typeof f === 'string') : [],
           connectedAt: Date.now()
         }
         connections.push(conn)
@@ -1173,6 +1180,37 @@ const relayCancel = (id) => {
   }
 }
 
+// Capability probe (SPEC-2026-12-06): ask the OWNER bridge for bridge_status
+// on this relay connection. The line is derived from the selected extension's
+// hello, not the Node process version. Missing/timeout/error fails closed.
+const probeOwnerImageDataCapability = () => new Promise((resolve) => {
+  if (!relay || !relay.ready || !relay.ws) return resolve(false)
+  const id = `probe-${process.pid}-${++relaySeq}`
+  const timer = setTimeout(() => {
+    relayPending.delete(id)
+    resolve(false)
+  }, 3000)
+  relayPending.set(id, {
+    timer,
+    resolve: (msg) => {
+      relayPending.delete(id)
+      if (!msg || msg.cancelled || msg.error) return resolve(false)
+      const content = Array.isArray(msg.content) ? msg.content : []
+      const text = content.map((c) => (c && c.type === 'text' && c.text) || '').join('\n')
+      // Parse one exact line; unrelated bridge-status text cannot satisfy it.
+      const line = text.split(/\r?\n/).map((l) => /^extension-capability:\s*send_chat\.image_data=(1)$/.exec(l.trim())).find(Boolean)
+      resolve(!!line)
+    }
+  })
+  try {
+    relay.ws.send(JSON.stringify({ type: 'relay_call', id, name: 'bridge_status', arguments: {}, clientName: stdioClient.clientName || 'MCP client' }))
+  } catch (e) {
+    clearTimeout(timer)
+    relayPending.delete(id)
+    resolve(false)
+  }
+})
+
 // This text is the agent's only setup instructions when pairing has not
 // happened yet, so it carries the token VALUE rather than the token's path.
 // Telling the agent to go read a dotfile is fragile: sandboxes and permission
@@ -1192,10 +1230,12 @@ const NOT_CONNECTED_TEXT =
 // send a tool call to the ACTIVE extension connection under a caller-chosen
 // id (the id is pre-generated so notifications/cancelled can find the
 // in-flight call)
-const callExtensionTool = async (wsId, tool, args, who) => {
-  if (!activeConn) await waitForConn(8000)
-  const conn = targetFor(who)
-  if (!conn) {
+const callExtensionTool = async (wsId, tool, args, who, connOverride) => {
+  if (!connOverride && !activeConn) await waitForConn(8000)
+  // image_path preflight passes the exact connection whose capability was
+  // checked; never fall through to another browser if that socket changes.
+  const conn = connOverride || targetFor(who)
+  if (!conn || !connections.includes(conn) || conn.ws.readyState !== WebSocket.OPEN) {
     return { text: NOT_CONNECTED_TEXT, isError: true }
   }
   const clientName = (who && who.clientName) || 'MCP client'
@@ -1238,23 +1278,27 @@ const textResult = (text, isError) => ({ content: [{ type: 'text', text }], isEr
 
 const bridgeStatusText = (who) => {
   const mine = who && who.pin && connections.includes(who.pin) ? who.pin : null
+  const selectedConnection = mine || activeConn
+  const capabilityLine = `\nextension-capability: send_chat.image_data=${hasImageDataFeature(selectedConnection) ? 1 : 0}`
   const wakeNote = wakeChannels.length
     ? `\nWake channels: ${wakeChannels.map((w) => `${w.family} (v${w.version || '?'}${shortId(w.origin) ? ', id ' + shortId(w.origin) : ''})`).join(', ')} — open_panel can reopen a disconnected browser's panel without user action.`
     : ''
   const relayNote = relays.length
     ? `\nRelays: ${relays.length} other MCP client${relays.length > 1 ? 's' : ''} (${relays.map((r) => `${r.clientName || 'unknown client'}, bridge pid ${r.pid || '?'}`).join('; ')}) forward their tool calls through this bridge.`
     : ''
+  // This capability comes from the selected extension's hello, not the Node
+  // bridge version. Relays fail closed when the owner has an old extension.
   if (connections.length) {
     return `Bridge v${VERSION} (${CLIENT || 'unknown client'}) on port ${port}: ${connections.length} browser connection${connections.length > 1 ? 's' : ''}:\n` +
       connections.map((c) => '  ' + connLine(c)).join('\n') +
       (mine ? `\nYOUR calls go to ${mine.label} (pinned with select_browser).` : `\nYour calls go to the ACTIVE connection (newest) — pin one for yourself with select_browser; other clients on this bridge keep their own.`) +
       ` All tools are available. (Versions are what the browser had LOADED at connect time — after a rebuild/reinstall they refresh on the next reconnect.)` +
-      wakeNote + relayNote
+      wakeNote + relayNote + capabilityLine
   }
   if (wakeChannels.length) {
-    return `Bridge v${VERSION} on port ${port}: no tool connection, BUT a browser is running with a wake channel:${wakeNote}\nCall open_panel FIRST — it reopens the panel in seconds, no user action needed. Only fall back to the pairing walkthrough if open_panel fails.` + relayNote
+    return `Bridge v${VERSION} on port ${port}: no tool connection, BUT a browser is running with a wake channel:${wakeNote}\nCall open_panel FIRST — it reopens the panel in seconds, no user action needed. Only fall back to the pairing walkthrough if open_panel fails.` + relayNote + capabilityLine
   }
-  return `Bridge v${VERSION} on port ${port}: Ui.Vision extension is NOT connected. ${NOT_CONNECTED_TEXT}` + relayNote
+  return `Bridge v${VERSION} on port ${port}: Ui.Vision extension is NOT connected. ${NOT_CONNECTED_TEXT}` + relayNote + capabilityLine
 }
 
 const openPanel = (args) => new Promise((resolve) => {
@@ -1311,10 +1355,50 @@ const openPanel = (args) => new Promise((resolve) => {
   if (snapshot) TOOLS.push({ ...snapshot, name: 'get_page', description: 'Alias of browser_snapshot (the older Ui.Vision name) — identical behaviour. ' + snapshot.description })
 }
 
+// send_chat image_path (SPEC-2026-12-06): the OWNER bridge reads the file
+// through the bounded, testable reader; the extension never sees a path.
+
 const executeTool = async (name, args, cancelKey, who) => {
   who = who || stdioClient
   if (!TOOLS.some((t) => t.name === name)) return { error: { code: -32602, message: `Unknown tool: ${name}` } }
   if (name === 'get_page') name = 'browser_snapshot'
+
+  let imageTarget = null
+  // send_chat image_path: the capability must belong to the browser extension
+  // that will receive this exact call, not merely to the Node bridge version.
+  if (name === 'send_chat' && args && typeof args.image_path === 'string' && args.image_path.trim()) {
+    if (relay) {
+      // Relay asks the owner bridge on this same connection. It fails closed
+      // unless the owner's selected extension advertised image_data support.
+      const ownerSupportsImages = await probeOwnerImageDataCapability()
+      if (!ownerSupportsImages) {
+        return textResult('Error: the selected Ui.Vision extension does not advertise image attachment support — reload the extension, then restart its MCP server and retry.', true)
+      }
+    } else {
+      imageTarget = targetFor(who)
+      if (!hasImageDataFeature(imageTarget)) {
+        return textResult('Error: the selected Ui.Vision extension does not advertise image attachment support — reload the extension, then restart its MCP server and retry.', true)
+      }
+    }
+    let dataUrl
+    try {
+      dataUrl = await readImageFileAsDataUrl(args.image_path)
+    } catch (e) {
+      return textResult(`Error: could not attach the image for send_chat — ${(e && e.message) || 'unknown read error'}.`, true)
+    }
+    args = Object.assign({}, args, { image_data: dataUrl })
+    delete args.image_path
+  }
+
+  // The relay owner receives image_data (the sender already converted the
+  // path); recheck its exact selected extension to close a connection-change
+  // race between the relay probe and forwarded execution.
+  if (!relay && name === 'send_chat' && args && args.image_data !== undefined) {
+    imageTarget = imageTarget || targetFor(who)
+    if (!hasImageDataFeature(imageTarget)) {
+      return textResult('Error: the selected Ui.Vision extension does not advertise image attachment support — reload the extension, then restart its MCP server and retry.', true)
+    }
+  }
 
   // not our port: the bridge that owns it runs the call
   if (relay) return relayCall(name, args, cancelKey)
@@ -1335,7 +1419,7 @@ const executeTool = async (name, args, cancelKey, who) => {
 
   const wsId = crypto.randomUUID()
   rpcToWsCall.set(cancelKey, wsId)
-  const result = await callExtensionTool(wsId, name, args, who)
+  const result = await callExtensionTool(wsId, name, args, who, imageTarget)
   rpcToWsCall.delete(cancelKey)
   if (result.cancelled) return { cancelled: true }
 

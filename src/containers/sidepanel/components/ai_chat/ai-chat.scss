@@ -28,7 +28,8 @@
       }
 
       .sender-you {
-        color: green;
+        color: #333a45;
+        font-weight: bold;
       }
 
       .sender-ai {
@@ -36,7 +37,9 @@
       }
 
       .sender-action {
-        color: orange;
+        color: #6b7280;
+        font-style: normal;
+        font-weight: normal;
       }
 
       .sender-error {
@@ -48,10 +51,36 @@
         font-weight: bold;
       }
 
+      // "Hành động:" label reads as regular text — only the sender labels of
+      // real messages (Bạn/AI/Lỗi) stay bold
+      .sender-action .sender {
+        font-weight: normal;
+        font-style: normal;
+      }
+
       // vision image created by a save_element_image / save_relative_image
       // step, shown under its log line (see index.tsx). The checkerboard
       // shows through transparent icon crops, so a crop that grabbed mostly
       // empty toolbar background is obvious at a glance.
+      .ai-image-open-button {
+        display: inline-flex;
+        box-sizing: border-box;
+        max-width: 100%;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        line-height: 0;
+        cursor: zoom-in;
+
+        &:focus-visible {
+          padding: 3px;
+          border-radius: 6px;
+          background: #6b7280;
+        }
+      }
+
       .ai-vision-image {
         margin: 3px 0 6px 22px;
 
@@ -77,6 +106,58 @@
           background-position:
             0 0,
             6px 6px;
+        }
+      }
+
+      // user-attached images/files rendered inside a transcript message —
+      // same affordances as vision crops (click = full-size tab) with the
+      // calm palette; file chips are buttons that open the content modal
+      .ai-message-attachments {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 3px 0 6px 22px;
+
+        .ai-message-attach-image {
+          display: block;
+          cursor: zoom-in;
+          max-width: 100%;
+          height: auto;
+          border: 1px solid rgba(0, 0, 0, 0.25);
+          border-radius: 3px;
+          background-color: #fff;
+        }
+
+        .ai-message-attach-file {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 1px;
+          max-width: 200px;
+          padding: 4px 10px;
+          border: 1px solid #d9dde3;
+          border-radius: 10px;
+          background: #f5f6f8;
+          text-align: left;
+          cursor: pointer;
+
+          &:hover {
+            border-color: #a5aab2;
+          }
+
+          .ai-attach-file-name {
+            max-width: 170px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 12px;
+            color: #333a45;
+          }
+
+          .ai-attach-file-meta {
+            font-size: 11px;
+            color: #6b7280;
+          }
         }
       }
 
@@ -233,9 +314,100 @@
   border: 1px solid #d9dde3;
   border-radius: 20px;
   background: #fff;
+  position: relative;
 
   &:focus-within {
     border-color: #a5aab2;
+  }
+
+  // thin neutral overlay while a real file drag hovers the composer
+  .ai-attach-drop-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px dashed #a5aab2;
+    color: #4b5563;
+    font-size: 13px;
+    pointer-events: none;
+  }
+
+  // attachment chips — one ordered row, horizontal scroll at 260px panel
+  .ai-attach-chips {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 2px 2px 6px;
+  }
+
+  .ai-attach-chip {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 180px;
+    padding: 3px 3px 3px 4px;
+    border: 1px solid #e3e6ea;
+    border-radius: 12px;
+    background: #f5f6f8;
+
+    .ai-attach-thumb {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      object-fit: cover;
+      flex: none;
+    }
+
+    .ai-attach-file-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 600;
+      color: #5b6472;
+      background: #e3e6ea;
+      letter-spacing: 0.5px;
+    }
+
+    .ai-attach-chip-body {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .ai-attach-chip-name {
+      max-width: 96px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      color: #333a45;
+    }
+
+    .ai-attach-chip-size {
+      font-size: 11px;
+      color: #6b7280;
+    }
+
+    // ≥44px touch target for the remove control (a11y contract)
+    .ai-attach-chip-remove {
+      flex: none;
+      min-width: 44px;
+      min-height: 44px;
+      width: 44px;
+      height: 44px;
+      margin-right: -6px;
+      color: #6b7280;
+
+      &:hover {
+        color: #d4380d;
+      }
+    }
   }
 
   .chat-input {
@@ -325,12 +497,28 @@
 // dark theme
 html[data-theme='dark'] {
   .ai-chat .ai-conversation .ai-conversation-item {
+    .ai-image-open-button:focus-visible {
+      background: #9aa3b0;
+    }
+
     .sender-ai {
       color: #f6f6f9;
     }
 
     .sender-you {
-      color: #7bc97b;
+      color: #e3e6ea;
+      font-weight: bold;
+    }
+
+    .sender-action {
+      color: #9aa3b0;
+      font-style: normal;
+      font-weight: normal;
+    }
+
+    .sender-action .sender {
+      font-weight: normal;
+      font-style: normal;
     }
 
     code {
@@ -385,6 +573,23 @@ html[data-theme='dark'] {
       background: #3a3220;
       color: #e8dcb8;
     }
+
+    .ai-message-attachments .ai-message-attach-file {
+      border-color: #434b58;
+      background: #353b46;
+
+      &:hover {
+        border-color: #737b87;
+      }
+
+      .ai-attach-file-name {
+        color: #e3e6ea;
+      }
+
+      .ai-attach-file-meta {
+        color: #9aa3b0;
+      }
+    }
   }
 
   .ai-chat .ai-status-bar {
@@ -406,6 +611,38 @@ html[data-theme='dark'] {
       border-color: #737b87;
     }
 
+    .ai-attach-drop-overlay {
+      background: rgba(42, 47, 56, 0.86);
+      border-color: #737b87;
+      color: #c9cdd4;
+    }
+
+    .ai-attach-chip {
+      border-color: #434b58;
+      background: #353b46;
+
+      .ai-attach-file-icon {
+        color: #c9cdd4;
+        background: #434b58;
+      }
+
+      .ai-attach-chip-name {
+        color: #e3e6ea;
+      }
+
+      .ai-attach-chip-size {
+        color: #9aa3b0;
+      }
+
+      .ai-attach-chip-remove {
+        color: #9aa3b0;
+
+        &:hover {
+          color: #ff7875;
+        }
+      }
+    }
+
     .chat-input {
       color: #f6f6f9;
     }
@@ -421,4 +658,29 @@ html[data-theme='dark'] {
       color: #20242b;
     }
   }
+}
+
+// file-content modal body (transcript file chips) — selectable text, bounded
+// height, monospace for code-ish files
+.ai-attach-file-content {
+  max-height: 55vh;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #e3e6ea;
+  border-radius: 8px;
+  background: #f8f9fb;
+  font-size: 12px;
+  line-height: 18px;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  color: #333a45;
+}
+
+html[data-theme='dark'] .ai-attach-file-content {
+  border-color: #434b58;
+  background: #2a2f38;
+  color: #d7dce2;
 }

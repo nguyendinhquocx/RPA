@@ -211,7 +211,7 @@ export const DOC_SECTIONS: DocSection[] = [
         'Ghi (Record), Bước-từng-dòng và giao diện tab Dữ liệu là tính năng của người dùng trên panel — không phải tool của agent.'
       ] },
       { t: 'h', heading: 'Điều khiển AI Chat từ MCP' },
-      { t: 'p', text: 'send_chat đẩy tin nhắn vào AI Chat thật trong panel và trả lời ngay (chạy chat mất vài phút): poll get_chat đến khi running:false. Transcript trả về chỉ có chữ, ảnh trong chat bị bỏ qua. Không bảo đảm mọi phiên chat sinh ra macro hay kết quả thành công — đọc transcript để biết AI thực sự làm gì.' }
+      { t: 'p', text: 'send_chat đẩy tin nhắn vào AI Chat thật trong panel và trả lời ngay (chạy chat mất vài phút): poll get_chat đến khi running:false. Transcript trả về chỉ có chữ; ảnh/tệp người dùng đính kèm hiện dạng placeholder ([ảnh: tên] / [tệp: tên]), không trả bytes hay nội dung tệp. Gửi ảnh thật cho agent: send_chat với image_path (đường dẫn tuyệt đối tới file PNG/JPEG/GIF/WebP, ≤2.5 MiB (2,621,440 byte)) — ảnh được nạp thật vào hội thoại và model nhìn thấy; file lớn hơn hoặc sai định dạng sẽ trả lỗi rõ (không kèm đường dẫn). Lưu ý: sau khi cập nhật build hãy reload extension rồi khởi động lại MCP server; nếu browser connection chưa advertise capability ảnh thì send_chat fail-closed, không gửi text thiếu ảnh. Không bảo đảm mọi phiên chat sinh ra macro hay kết quả thành công — đọc transcript để biết AI thực sự làm gì.' }
     ]
   },
   // ------------------------------------------------------------------ 8 ---
