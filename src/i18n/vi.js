@@ -1028,7 +1028,7 @@ export default {
       activeVersion: ' — native app v${v}',
       activeBody: ' app native đã cài và đang phục vụ mọi macro, desktop vision, truy cập tệp và local OCR.',
       homeTitle: 'Thư mục home',
-      homeIntro: 'Nơi macro, ảnh chụp và tệp dữ liệu sống. Đường dẫn Home dùng trên máy này (copy khi cài lại): D:\\pcloud\\workspace\\code\\extension\\RPA\\macro',
+      homeIntro: 'Nơi macro, ảnh chụp và tệp dữ liệu sống. Đường dẫn Home dùng trên máy này (copy khi cài lại): ${homePath}',
       homePh: 'vd. C:\\Users\\me\\uivision',
       nativeAppTitle: 'App native (desktop automation, OCR, XRunAndWait)',
       reportRunning: 'Đang chạy… ${count}/${total} test đã xong — đừng chạm vào chuột',

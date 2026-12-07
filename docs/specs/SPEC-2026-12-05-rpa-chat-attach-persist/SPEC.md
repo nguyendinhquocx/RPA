@@ -190,7 +190,7 @@ flowchart TD
   - `importHistory(canonical)` theo **bảng fallback** (Thuật ngữ): mọi nhánh import thành công **set samplingKey**; no-op khi processRunning; corrupt → theo hàng bảng, không đoán schema.
   - Prune policy sửa: không prune ảnh thuộc lượt hiện tại; ảnh user cũ prune như hiện trạng nhưng stub `[ảnh cũ đã lược khỏi ngữ cảnh model]` (không nói "trang đã đổi" cho ảnh user attach); budget trim không đụng UI items.
   - Model không-vision: map lỗi đã nhận diện theo provider → `t('aiChat.visionUnsupported')` + message gốc; còn lại path E353.
-- Reproduce: `cd 'D:/pcloud/workspace/code/extension/RPA' && npm run build -- --stats=errors-only` (bash-safe) → PASS (build = Babel, không typecheck; nếu `tsconfig.json` tồn tại chạy thêm `npx tsc --noEmit` và ghi kết quả)
+- Reproduce: `npm run build -- --stats=errors-only` (repo root) (bash-safe) → PASS (build = Babel, không typecheck; nếu `tsconfig.json` tồn tại chạy thêm `npx tsc --noEmit` và ghi kết quả)
 - Verify: build PASS; hành vi qua T7 (không inspect internals)
 - Files:
   - `src/services/ai/macro_agent/service.ts` — run() ~248, parts ~453/~941, prune ~598-619
@@ -231,7 +231,7 @@ flowchart TD
   - Tooltip "+" discoverability; placeholder giữ nguyên.
 - UX Contract (deviation từ UX Baseline): states drop-overlay/pending/partial-failure; focus trả "+" sau đóng dropdown; palette `.chat-footer`.
 - Skills: flow
-- Visual Ref: `D:\pcloud\workspace\obsidian\archive\images\20261205232339.png`
+- Visual Ref: `visuals/20261205232339.png` (local obsidian archive copy)
 - Reproduce: như T1 → side panel → AI Chat
 - Verify: T7 cases 1-8; manual smoke Explorer drag + paste thật (User Test)
 - Files:
@@ -290,14 +290,14 @@ flowchart TD
 - wave: 6
 - risk: T2
 - Acceptance:
-  - Script `D:\pcloud\_file tam\pi-rpa\cdp-chat-attach-uat.js` (profile 19999) — checklist tường minh (mock model reply qua provider stub khi cần; delay storage bằng promise-controlled wrapper):
+  - Script `cdp-chat-attach-uat.js` (external per-machine UAT dir, profile 19999) (profile 19999) — checklist tường minh (mock model reply qua provider stub khi cần; delay storage bằng promise-controlled wrapper):
     1. picker mock → chip; 2. drop Files-types; 3. drop text selection bỏ qua; 4. paste image (không tên → `paste-<ts>.<ext theo sniff>`, JPEG → .jpg); 5. paste text → ô gõ; 6. chips pending→ready seq giữ vị trí (2 file hoàn thành ngược) + **pending chặn gửi**; 7. attachment-only gửi; 8. render transcript + tab full-size (keyboard Enter) + modal + focus restore to exact chip after Esc AND × (`document.activeElement`); 9. get_chat placeholder + escape tên; 10. **đóng/mở panel** giữ conversation; 10b. extension reload → mất, khớp kỳ vọng docs; 11. **hydrate xong gửi lượt mới** — model ngữ cảnh nối; 12. close tại cả 2 thứ tự log/push + giữa tool calls + sau stop/error → mở + **gửi follow-up thật** (snapshot nhất quán); 12b. đóng trước settle → reopen thấy đúng committed trước (không có tin turn đang chạy); 13. delayed set → newChat → resolve — queue thứ tự chặn phục sinh; 14a. UI send/Enter lúc hydrate → rejected loading, không request; 14b. UI newChat lúc hydrate = await rồi reset — không đè; 14c. clearChat lúc hydrate = await rồi clear, giữ service context; 14d. MCP send_chat new_chat lúc hydrate = await rồi reset trước send; 14e. late debounce/settled sau newChat VÀ clearChat khi run chạy — snapshot cũ bị generation bỏ; 15. clearChat → reopen vẫn context; 15b. clearChat giữa run → settle → snapshot generation mới (uiItems sau clear + history hiện hành) → reopen → follow-up + transcript trước clear không sống lại; 16. newChat → trống sạch; 17. quota trim seed gần đầy → trim ảnh giữ text + placeholder + retry; 18. quota do text/tool → `attachSaveFailed` không trim vô ích + **storage unavailable → giữ ảnh không trim**; 19. canonical corrupt theo fallback pipeline từng bước + lỗi chồng (images-hỏng×history-hỏng; UI-invalid×provider-mismatch → không import raw) — expected riêng; 20. caps lỗi từng file + MIME rỗng .json/.yaml drop; 20b. oversize text/image bị từ chối sau chỉ đọc prefix 12 byte; 20c. 3 file UTF-8 nhiều byte vượt tổng 500 KiB chỉ nhận 2; 20d. clipboard có file + text giữ cả chip và composer text; 21. paste file không tên + remove pending → FileReader/image decode abort thật + không chip sống lại; 22. unsupported-vision mock → message t() đúng; 23. 9 ảnh 1 lượt → prune không đụng turn hiện tại, follow-up sau prune stub đúng; 23b. Anthropic stopped tool_result tail + current image attachment → part uivTurnId giữ ảnh lượt hiện tại; 24. image_path bridge thật: direct new/new + **direct new-bridge/old-extension fail-closed** + **relay new/old fail-closed — assert KHÔNG forward sau capability probe fail** (preflight: mcpBridgeEnabled, port 50888, start bridge, pin browser; fixture PNG/JPEG/GIF/WEBP + RIFF-không-WEBP + boundary `2.5MiB-1/2.5MiB/2.5MiB+1` + **unit probes short-read + file tăng sau stat (đọc đúng cap+1) + special-file reject** + screenshot chữ nhỏ) + error paths (không tồn tại/không phải ảnh/is-dir/relative path) + direct old extension handshake (fake connection features=[]) + **payload wire sạch `uivAttachId`/`uivTurnId` cả 2 provider + follow-up sau hydrate**; 25. **2 send_chat cùng tick → 1 thắng 1 isError**; hydrate reject/timeout → isError, assert không gửi muộn; 26. delimiter: tên/nội dung tệp chứa `</file>` + quote → context block không vỡ + render đúng; 27. console error không tăng baseline.
   - Gates: build + build-ff + i18n-audit + verify-tool-catalog + diff-check — PASS. (không tsconfig独立 typecheck — build không chứng minh type safety, ghi trong report)
   - UAT cũ `cdp-docs-tab-uat.js` 17/17 PASS.
   - Manual smoke owner: Explorer drag, paste thật, vision/file thật + MCP; parent verifies remaining gestures against current owner acceptance.
-  - Screenshot pack: `D:\pcloud\workspace\code\extension\RPA\uat\chat-attach-composer-light.png`, `D:\pcloud\workspace\code\extension\RPA\uat\chat-attach-composer-dark.png`, `D:\pcloud\workspace\code\extension\RPA\uat\chat-attach-transcript-light.png`, `D:\pcloud\workspace\code\extension\RPA\uat\chat-attach-transcript-dark.png` — captured by T7 script; verify actual content before claiming UI gate PASS.
+  - Screenshot pack: `uat/chat-attach-composer-light.png`, `uat/chat-attach-composer-dark.png`, `uat/chat-attach-transcript-light.png`, `uat/chat-attach-transcript-dark.png` — captured by T7 script; verify actual content before claiming UI gate PASS.
   - EP worker không commit — parent Final Gate → commit + push fast-forward.
-- Reproduce: `node 'D:/pcloud/_file tam/pi-rpa/cdp-chat-attach-uat.js'`
+- Reproduce: `node <external-uat-dir>/cdp-chat-attach-uat.js`
 - Verify: 38-case checklist PASS + reader/capability unit probes + 5 gates + UAT cũ
 - Files: script mới ngoài repo; không sửa code
 
@@ -381,10 +381,10 @@ flowchart TD
 ##### Worker Slices
 | Slice | Role | Mode | Risk | Tasks | Files allowed | Files forbidden | Verify gate |
 |---|---|---|---|---|---|---|---|
-| W1 | Implement EP | sequential | T2 | T1-T5, T7-script | `src/containers/sidepanel/components/ai_chat/**` (gồm `bridge_hook.ts` — handle interface), `src/services/ai/macro_agent/service.ts`, `src/services/mcp_bridge/index.ts`, `mcp/uivision-mcp-bridge.js`, `mcp/image_path_reader.js` (parent repair test seam), `src/services/mcp_bridge/tool_catalog.ts`, `src/settings/tabs/docs_content.ts`, `src/i18n/vi.js`, `scripts/i18n-whitelist.json` (nếu literal chủ ý), `D:\pcloud\_file tam\pi-rpa\cdp-chat-attach-uat.js` | `src/styles/**`, `src/ext/bg.js`, `src/i18n/en.js`, ngoài danh sách | build + build-ff + audit + catalog + CDP script PASS |
+| W1 | Implement EP | sequential | T2 | T1-T5, T7-script | `src/containers/sidepanel/components/ai_chat/**` (gồm `bridge_hook.ts` — handle interface), `src/services/ai/macro_agent/service.ts`, `src/services/mcp_bridge/index.ts`, `mcp/uivision-mcp-bridge.js`, `mcp/image_path_reader.js` (parent repair test seam), `src/services/mcp_bridge/tool_catalog.ts`, `src/settings/tabs/docs_content.ts`, `src/i18n/vi.js`, `scripts/i18n-whitelist.json` (nếu literal chủ ý), `<external-uat-dir>\cdp-chat-attach-uat.js` | `src/styles/**`, `src/ext/bg.js`, `src/i18n/en.js`, ngoài danh sách | build + build-ff + audit + catalog + CDP script PASS |
 
 ##### Context Pack
-- Project path: `D:\pcloud\workspace\code\extension\RPA`
+- Project path: repo root
 - Pattern/convention: calm palette `.chat-footer`; i18n `t()` `${name}` + whitelist consume-once; EP không commit — DRAFT handoff `peer_send` chờ parent duyệt; canonical v3 + bảng fallback trong Thuật ngữ là chuẩn code comment.
 - Files đọc trước: Context Snapshot list.
 - Decisions đã chốt: rev3 note đầu file (8 mục).

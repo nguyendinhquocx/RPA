@@ -924,7 +924,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
 
         <h4 style={{ marginTop: '8px' }}>{t('settings.xmodules2.homeTitle')}</h4>
         <p style={{ marginBottom: '6px' }}>
-          {t('settings.xmodules2.homeIntro')}
+          {t('settings.xmodules2.homeIntro', { homePath: this.state.rootDir || '(chưa thiết lập)' })}
         </p>
         <div style={{ display: 'flex', gap: '8px', maxWidth: '480px' }}>
           <Input
