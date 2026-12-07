@@ -1,8 +1,21 @@
-# Ui.Vision - Browser and Desktop Automation
+# Ui.Vision RPA — fork with project-local macros, Vietnamese UI and MCP image attachments
 
 **Automate websites and desktop applications with macros, JavaScript, or an AI assistant.** Ui.Vision combines browser automation, OCR and image recognition, with an MCP server that lets AI agents create, edit and run reusable macros in your browser.
 
-[Install the extension](#get-started) · [Connect an AI assistant with MCP](#connect-an-ai-assistant-with-mcp) · [API reference](https://ui.vision/ai/ai-system-prompt) · [User forum](https://forum.ui.vision)
+This repository is a fork of the open-source [Ui.Vision RPA extension](https://ui.vision/rpa). It keeps upstream's install-from-store usage and adds: Vietnamese-localized UI, macros stored as real project files, an AI sidebar chat with attachments and conversation persistence, and MCP `send_chat` with real image attachments. See [What this fork changes](#what-this-fork-changes).
+
+[Install the extension](#get-started) · [Connect an AI assistant with MCP](#connect-an-ai-assistant-with-mcp) · [Fork changes](#what-this-fork-changes) · [API reference](https://ui.vision/ai/ai-system-prompt) · [User forum](https://forum.ui.vision)
+
+## What this fork changes
+
+- **Vietnamese UI, calm restyle.** Settings, dashboard, side panel and the Docs tab are localized to Vietnamese (no language toggle by design) with a calmer visual pass.
+- **Project-local macro storage.** Macros live as real `.js` files under `macro/` in the repository root and sync with your cloud drive; the sidebar assistant, MCP clients and Desktop automation read the same source. Details: [project-local macro storage](#project-local-macro-storage-fork-only).
+- **AI sidebar chat with attachments and persistence.** Attach images and text files to a chat turn (byte-based caps, pending chips, real ingest abort), and the conversation survives closing and reopening the panel within the same browser session. Storage quota trimming keeps text and drops images first, never splitting a tool call from its result.
+- **MCP `send_chat` with image attachments.** The MCP bridge reads an image file (PNG/JPEG/GIF/WebP, ≤2.5 MiB decoded) and forwards real image data to the chat agent; old extensions fail closed instead of silently dropping the image.
+- **In-extension documentation.** A Docs tab with a Vietnamese getting-started guide, `uiv.*` usage, MCP pairing and troubleshooting.
+- **Spec-driven development artifacts.** Feature specs, review evidence and archive receipts live under `docs/specs/` (`SPEC-*.md` + receipt + index).
+
+Nothing above changes upstream's store installs: if you only want to use Ui.Vision, [install it from the stores](#get-started) and ignore this fork.
 
 ## What can you automate?
 
@@ -18,13 +31,16 @@ Use the macro recorder and command table, write JavaScript with the `uiv.*` API,
 
 Install the browser extension; you do not need to build this repository:
 
-- [Chrome Web Store](https://chrome.google.com/webstore/detail/uivision-rpa/gcbalfbdmfieckjlnblleoemohcganoc)
-- [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/uivision-rpa/goapmjinbaeomoemgdcnnhoedopjnddd)
-- [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/rpa/)
+- [Chrome Web Store](https://chrome.google.com/webstore/detail/uivision-rpa/gcbalfbdmfieckjlnblleoemohcganoc) (upstream build)
+- [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/uivision-rpa/goapmjinbaeomoemgdcnnhoedopjnddd) (upstream build)
+- [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/rpa/) (upstream build)
 
-Open Ui.Vision and record a browser task, or start with a macro from the extension's demos. For desktop input and additional native capabilities, see the [XModules installation guide](https://ui.vision/rpa/x).
+To run this fork instead, build it from source: [Build from source](#build-from-source), then load `dist/` (Chrome/Edge) or `dist_ff/` (Firefox) via `chrome://extensions` → "Load unpacked".
 
-The browser extension is open source and free for personal and commercial use. See the [Ui.Vision website](https://ui.vision/) for desktop components and available editions.
+> [!NOTE]
+> The fork intentionally diverges from upstream: store builds and fork builds should not be mixed, and fork runtime data (`macro/`, `datasources/`, `screenshots/`, …) is excluded from Git by `.gitignore`.
+
+For desktop input and additional native capabilities, see the [XModules installation guide](https://ui.vision/rpa/x). The extension is open source and free for personal and commercial use. See the [Ui.Vision website](https://ui.vision/) for desktop components and available editions.
 
 ## Connect an AI assistant with MCP
 
@@ -43,6 +59,8 @@ The installer registers Ui.Vision with supported MCP clients found on your machi
 For a first task, ask your connected assistant:
 
 > Use Ui.Vision to open https://example.com, read the page heading, and save a reusable macro for this task.
+
+In this fork the chat tool also accepts `image_path` — an absolute path to an image file (PNG/JPEG/GIF/WebP, ≤2.5 MiB decoded). The bridge reads the file locally (magic-byte checks, bounded reads), and the chat model actually sees the image. If the connected extension does not advertise image support, the call fails closed with an error instead of dropping the image silently.
 
 See [mcp/README.md](mcp/README.md) for bridge source, configuration and troubleshooting.
 
@@ -63,28 +81,15 @@ Ask questions and share automation examples in the [Ui.Vision user forum](https:
 
 ## Build from source
 
-Building the extension is _not_ required if you "only" want to use it.
+Building the extension is _not_ required if you "only" want to use the upstream build.
 
-You can [install UI.Vision directly from the Chrome, Edge or Firefox stores](https://ui.vision/rpa), which is the easiest and the recommended way of using the Ui.Vision browser extension. Older versions can be found in the [RPA software](https://ui.vision/rpa/archive) archive.
-
-The information below is only required and intended for developers:
-
-The project uses Node V20.11.1 and NPM V10.2.4
-
-If you have any questions, please contact us at TEAM AT UI.VISION - Thanks!
+The project uses Node V20.11.1 and NPM V10.2.4.
 
 ### Build the extension bundle
 
 ```bash
 npm i -f
-```
-
-```bash
 npm run build
-```
-
-```bash
-npm run build-ff
 ```
 
 `npm run build` creates the Chrome/Edge build in `dist`, `npm run build-ff` creates the Firefox build in `dist_ff`.
@@ -93,9 +98,6 @@ npm run build-ff
 
 ```bash
 npm i -f
-```
-
-```bash
 npm start
 ```
 
@@ -103,21 +105,33 @@ Use `npm run start-ff` for the Firefox variant. Both run webpack in watch mode, 
 
 Once done, the ready-to-use extension code appears in the `/dist` directory (Chrome, Edge) or `/dist_ff` directory (Firefox). Load it via `chrome://extensions` → "Load unpacked" (Chrome/Edge) or `about:debugging` → "Load Temporary Add-on" (Firefox).
 
-## Repository layout
+### Useful scripts and gates for fork development
 
-- `src/` - the extension source (React UI, side panel, macro player, commands)
-- `extension/` - static extension assets and `manifest.json` (Manifest V3)
-- `mcp/` - the Ui.Vision MCP bridge, which lets Claude Code and other MCP clients create, edit and run macros. See [mcp/README.md](mcp/README.md)
-- `dist/`, `dist_ff/` - build output for Chrome/Edge and Firefox
+- `npm run verify:catalog` — keeps `src/services/mcp_bridge/tool_catalog.ts` in two-way sync with the bridge tool definitions; run it after changing either side.
+- `node scripts/i18n-audit.js` — Vietnamese localization audit with a mutation self-test.
+- `docs/specs/` — feature specs with review evidence and archive receipts; `docs/specs/INDEX.md` is the entry point.
 
-## Fork: project-local macro storage
+## Project-local macro storage (fork only)
 
-For the unpacked `nguyendinhquocx/RPA` fork, macros can be stored as real files in the project so the sidebar assistant and MCP clients use the same source and pCloud can sync it:
+Macros can be stored as real files in the project so the sidebar assistant and MCP clients use the same source and a sync client can replicate it:
 
 1. In **Settings → Desktop Automation → Setup**, set **Home directory** to this repository root.
 2. In **Settings → General**, select **Hard Drive** storage. The extension's macro directory is `<repo-root>/macro/`; JavaScript macros are plain `.js` files.
 
 This fork seeds missing bundled Welcome/JavaScript demo macros without overwriting files already in `macro/`. Existing macros in Browser storage and legacy XFile `macros/` folders are not migrated or deleted. If extension settings are reset or the project is opened on another computer, set Home directory to the repository root again and select Hard Drive.
 
-Runtime data is intentionally pCloud-synced but excluded from Git by `.gitignore` (`macro/`, legacy `macros/`, `settings.json`, `keys.json`, `datasources/`, `images/`, `screenshots/`). Do not force-add these files to the public repository.
+Runtime data is intentionally sync-client-managed but excluded from Git by `.gitignore` (`macro/`, legacy `macros/`, `settings.json`, `keys.json`, `datasources/`, `images/`, `screenshots/`). Do not force-add these files to the public repository.
 
+## Repository layout
+
+- `src/` — the extension source (React UI, side panel, macro player, commands, AI chat)
+- `extension/` — static extension assets and `manifest.json` (Manifest V3)
+- `mcp/` — the MCP bridge (`uivision-mcp-bridge.js`, bounded `image_path_reader.js`), which lets Claude Code and other MCP clients drive the chat and macros; see [mcp/README.md](mcp/README.md)
+- `docs/specs/` — feature specs, review evidence, archive receipts and the index
+- `scripts/` — dev gates: tool-catalog verification, i18n audit
+- `uat/` — user-acceptance screenshots produced by the external CDP harness (not required to build)
+- `dist/`, `dist_ff/` — build output for Chrome/Edge and Firefox
+
+## License
+
+See [LICENSE.txt](LICENSE.txt) for the extension license terms inherited from upstream.
