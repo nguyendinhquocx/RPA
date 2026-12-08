@@ -207,7 +207,8 @@ class McpBridgeClient {
       } catch (e) { /* socket broke mid-send — fall through to the flap queue */ }
     }
     this.pendingEvents.push({ runId, kind: frame.kind as ChatRunTerminalEvent['kind'], summary: String(frame.summary || ''), saveFailed: frame.save_failed === true, endedAt: String(frame.ended_at || new Date().toISOString()) })
-    if (this.pendingEvents.length > 20) this.pendingEvents.shift()
+    // NO cap: terminal events must NEVER drop (Delivery contract) — the queue
+    // is bounded by the panel lifetime and the tracked callback run count.
   }
 
   // after hello_ok (socket OPEN): resume_proof first, then queued frames
@@ -891,7 +892,10 @@ class McpBridgeClient {
           // paths that accept without launching a run — the bridge then drops
           // its provisional record instead of waiting forever.
           if (isCallback) {
-            const runStarted = chat.running()
+            // SYNCHRONOUS instance flag: chat.running() reads batched React
+            // state that has not flushed one microtask after send() resolved
+            // — it would always report false here (review BLOCKER, 2026-12-08).
+            const runStarted = chat.isRunning ? chat.isRunning() : chat.running()
             if (runStarted) {
               if (chat.beginTrackedRun) chat.beginTrackedRun(call.id)
               this.callbackRuns.add(call.id)

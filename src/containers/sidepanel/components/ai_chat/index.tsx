@@ -196,10 +196,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   committedSnapshot: HistorySnapshot | null = null
   // SPEC-2026-12-07 callback tracking: the bridge client tags an accepted run
   // with its evt_ runId; the terminal state machine below owns ONE atomic
-  // transition per runId — done/error/stopped. `interrupted` is synthesized
-  // by the bridge and never emitted here. Null = untracked (owner hand chats
-  // emit nothing).
-  trackedRun: { runId: string; runSeq: number; terminal: 'done' | 'error' | 'stopped' | null; saveFailed: boolean } | null = null
+  // transition per runSeq — done/error/stopped. `interrupted` is synthesized
+  // by the bridge and never emitted here. Keyed by runSeq (not a single
+  // pointer) so a save-op of run N can never flag run N+1. Settle-path
+  // outcomes (done/error) hold `awaitSave` until the settle-save op reports
+  // back, so `save_failed` reflects the REAL persistence outcome (fact d);
+  // stop/newChat outcomes emit immediately.
   // fixed per mount so the randomly picked creation chip in the welcome
   // screen doesn't change on every re-render
   welcomeChipSeed = Math.random()
@@ -294,7 +296,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       running: () => this.state.processRunning,
       stop: this.stop,
       beginTrackedRun: this.beginTrackedRun,
-      deliverPeerNote: this.deliverPeerNote
+      deliverPeerNote: this.deliverPeerNote,
+      // instance flag, NOT React state: `chat.running()` reads batched state
+      // which has not flushed one microtask after send() resolves — the
+      // callback reply must see the sync truth (BLOCKER fix, review 2026-12-08)
+      isRunning: () => this.running
     })
   }
 
@@ -590,9 +596,10 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       .then(() => {
         if (runSeq !== this.runSeq) return
         // settle guard (F1): a stopped/newChat'ed runId keeps its terminal —
-        // done only on a clean finish of the tracked run.
-        if (this.trackedRun && this.trackedRun.runSeq === runSeq && !this.trackedRun.terminal) this.emitTerminalIfTracked('done')
-        this.clearTrackedRunFor(runSeq)
+        // done only on a clean finish of the tracked run. awaitSave: the
+        // envelope waits for the settle-save op (its observer) so save_failed
+        // reflects the REAL persistence outcome of THIS run.
+        this.markTerminal(runSeq, 'done', { awaitSave: true })
         this.running = false
         this.activeHistoryTurnId = null
         this.activeUiRunSeq = null
@@ -601,8 +608,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       .catch((error) => {
         if (runSeq !== this.runSeq) return
         console.log('error:>> ', error)
-        if (this.trackedRun && this.trackedRun.runSeq === runSeq && !this.trackedRun.terminal) this.emitTerminalIfTracked('error')
-        this.clearTrackedRunFor(runSeq)
+        this.markTerminal(runSeq, 'error', { awaitSave: true })
         this.running = false
         this.setState({ processRunning: false, statusText: '' })
         this.addConversation('Error', error.message, true)
@@ -616,7 +622,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   stop = () => {
     // terminal state machine (F1): stopped lands BEFORE the running flags
     // drop, so a later settle of this runId cannot overwrite it with done.
-    this.emitTerminalIfTracked('stopped')
+    // Emits immediately — persistence of an abandoned run is nobody's news.
+    this.markTerminal(this.activeUiRunSeq, 'stopped')
     this.running = false
     this.setState({ processRunning: false, statusText: '' })
   }
@@ -627,21 +634,35 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // dispatch — same synchronous task, so this.activeUiRunSeq is the run.
   beginTrackedRun = (runId: string) => {
     if (!this.running || this.activeUiRunSeq == null) return
-    this.trackedRun = { runId, runSeq: this.activeUiRunSeq, terminal: null, saveFailed: false }
+    this.trackedRuns.set(this.activeUiRunSeq, { runId, terminal: null, saveFailed: false, awaitSave: false })
   }
 
-  // ONE atomic transition per runId; the sink (bridge client) is best-effort.
-  emitTerminalIfTracked = (kind: 'done' | 'error' | 'stopped') => {
-    const t = this.trackedRun
-    if (!t || t.terminal) return
-    t.terminal = kind
+  // ONE atomic transition per runSeq.
+  markTerminal = (runSeq: number | null, kind: 'done' | 'error' | 'stopped', opts?: { awaitSave?: boolean }) => {
+    if (runSeq == null) return
+    const entry = this.trackedRuns.get(runSeq)
+    if (!entry || entry.terminal) return
+    entry.terminal = kind
+    entry.awaitSave = !!(opts && opts.awaitSave)
+    if (!entry.awaitSave) this.emitTrackedEntry(runSeq, entry)
+  }
+
+  // The settle-save op reports through here (see commitSave's saveObserver):
+  // first hand the persistence truth to the run's own entry (never a later
+  // run's), then release a waiting done/error envelope.
+  observeSave = (runSeq: number | undefined, ok: boolean) => {
+    if (runSeq == null) return
+    const entry = this.trackedRuns.get(runSeq)
+    if (!entry) return
+    if (!ok && !entry.saveFailed) entry.saveFailed = true
+    if (entry.terminal && !entry.awaitSave) this.emitTrackedEntry(runSeq, entry)
+  }
+
+  emitTrackedEntry = (runSeq: number, entry: { runId: string; terminal: 'done' | 'error' | 'stopped'; saveFailed: boolean }) => {
+    this.trackedRuns.delete(runSeq)
     try {
-      getChatEventSink()?.onRunTerminal({ runId: t.runId, kind, summary: this.captureRunSummary(t.runSeq), saveFailed: t.saveFailed, endedAt: new Date().toISOString() })
+      getChatEventSink()?.onRunTerminal({ runId: entry.runId, kind: entry.terminal, summary: this.captureRunSummary(runSeq), saveFailed: entry.saveFailed, endedAt: new Date().toISOString() })
     } catch (e) { /* never break the chat on sink errors */ }
-  }
-
-  clearTrackedRunFor = (runSeq: number) => {
-    if (this.trackedRun && this.trackedRun.runSeq === runSeq) this.trackedRun = null
   }
 
   // Summary of THIS run only (its own runSeq prefix) at settle time — never
@@ -665,9 +686,16 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       const service = this.getMacroAgentService()
       service.injectPeerNote(text)
       if (this.activeUiRunSeq == null) {
-        const snapshot = service.exportHistorySnapshot()
-        this.committedSnapshot = snapshot
-        this.commitSave(snapshot, this.saveGeneration)
+        // wait one macrotask so React flushes the note row BEFORE the canonical
+        // uiItems are built — the same pattern handleSettled uses; committing
+        // synchronously here would persist a transcript missing the note.
+        const gen = this.saveGeneration
+        setTimeout(() => {
+          if (!this.mounted || gen !== this.saveGeneration) return
+          const snapshot = service.exportHistorySnapshot()
+          this.committedSnapshot = snapshot
+          this.commitSave(snapshot, gen)
+        }, 0)
       }
     } catch (e) { /* note stays UI-only on service errors */ }
   }
@@ -679,9 +707,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     if (!this.hydrated) await this.readyPromise
     if (!this.mounted) return
     // terminal state machine (F1): stopped lands BEFORE the generation bump /
-    // handle clears, exactly like the Stop button.
-    this.emitTerminalIfTracked('stopped')
-    this.trackedRun = null
+    // handle clears, exactly like the Stop button. Emits immediately — an
+    // abandoned run's persistence is nobody's news.
+    this.markTerminal(this.activeUiRunSeq, 'stopped')
     this.running = false
     this.activeHistoryTurnId = null
     this.activeUiRunSeq = null
@@ -755,7 +783,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         if (item.runSeq != null && settledRunSeq != null) return item.runSeq <= settledRunSeq
         return true
       })
-      this.commitSave(ev.snapshot, genAtSettle, committedItems)
+      this.commitSave(ev.snapshot, genAtSettle, committedItems, settledRunSeq != null ? (ok) => this.observeSave(settledRunSeq, ok) : undefined)
     }, 0)
   }
 
@@ -763,7 +791,10 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // (checked again inside the queued op — a reset enqueues after us).
   // In-flight turn items are EXCLUDED from the snapshot merge (B1a): a
   // message the model may not remember yet never survives a panel close.
-  commitSave = (snapshot: HistorySnapshot, gen: number, uiItemsOverride?: ConversationItem[]) => {
+  // saveObserver fires AFTER the write settles (only when this op really
+  // ran — a reset-raced op is abandoned, its settle path is by design) so
+  // the callback terminal envelope carries the true save_failed flag.
+  commitSave = (snapshot: HistorySnapshot, gen: number, uiItemsOverride?: ConversationItem[], saveObserver?: (ok: boolean) => void) => {
     if (!this.mounted) return
     if (gen !== this.saveGeneration) return
     // uiItemsOverride: newChat/clearChat call this INSIDE a React event —
@@ -777,16 +808,19 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     const canonical = buildCanonical(snapshot, items)
     enqueueStorageOp(async () => {
       if (gen !== this.saveGeneration) return // reset raced us — the reset's own save follows
+      let ok = false
       try {
         await writeStoredCanonical(canonical)
+        ok = true
       } catch (e) {
-        if (this.trackedRun) this.trackedRun.saveFailed = true
         if (isQuotaError(e)) {
           this.quotaTrimAndRetry(gen, 1)
         } else {
           // storage error (not quota) — keep attachments, do not trim in vain
           message.error(t('aiChat.attachSaveFailed'))
         }
+      } finally {
+        if (saveObserver) saveObserver(ok)
       }
     }).catch(() => { /* queue op already handled its own errors */ })
   }
@@ -798,13 +832,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   quotaTrimAndRetry = (gen: number, attempt: number) => {
     if (!this.mounted || gen !== this.saveGeneration) return
     // Never mutate live provider history while a turn is still producing it.
+    // (the save_failed flag is owned by observeSave, not set here)
     if (this.activeUiRunSeq != null) {
-      if (this.trackedRun) this.trackedRun.saveFailed = true
       message.error(t('aiChat.attachSaveFailed'))
       return
     }
     if (attempt > 2) {
-      if (this.trackedRun) this.trackedRun.saveFailed = true
       message.error(t('aiChat.attachSaveFailed'))
       return
     }
@@ -825,7 +858,6 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       // then remove only UI rows carrying the same persisted turn identity.
       const droppedTurnId = service.trimOldestTurnRange()
       if (droppedTurnId == null) {
-        if (this.trackedRun) this.trackedRun.saveFailed = true
         message.error(t('aiChat.attachSaveFailed'))
         return
       }

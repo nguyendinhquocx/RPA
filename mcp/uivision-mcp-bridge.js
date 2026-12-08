@@ -1097,8 +1097,17 @@ const onConnection = (ws, req) => {
     for (const rec of runRecords.values()) {
       if (rec.ownerConn !== gone) continue
       if (rec.state === 'pending_accept') {
-        // the dispatch died with the socket: it can never be accepted now
-        dropRecord(rec, 'rejected', 'owner socket disconnected before the run was accepted')
+        // The accept REPLY may still be in flight while the extension has
+        // already started the run: hold the record through the same grace
+        // window instead of dropping it — a valid resume_proof (extension
+        // claims the runId it accepted) revives it on the new socket.
+        const timer = setTimeout(() => {
+          interruptTimers.delete(rec.runId)
+          if (!runRecords.has(rec.runId) || rec.state !== 'pending_accept') return
+          if (rec.ownerConn && rec.ownerConn !== gone && rec.ownerConn.ws.readyState === WebSocket.OPEN) return
+          dropRecord(rec, 'rejected', 'owner socket disconnected and no resume_proof within the grace window — run never confirmed accepted')
+        }, INTERRUPT_GRACE_MS)
+        interruptTimers.set(rec.runId, timer)
       } else if (rec.state === 'active') {
         const timer = setTimeout(() => {
           interruptTimers.delete(rec.runId)
@@ -1323,6 +1332,7 @@ const deliverTerminalRecord = (rec) => {
   try {
     mailbox.writeEnvelope({ messageId: rec.runId, kind: 'push', fromSessionId: PSEUDO_SESSION_ID, toSessionId: rec.mailboxSession, threadId: `thr_${rec.runId}`, body: JSON.stringify(body) })
     rec.state = 'delivered'
+    runRecords.delete(rec.runId)
     log(`event channel: run ${rec.runId} terminal=${rec.terminal.kind} delivered to ${rec.mailboxSession} (${Date.now() - rec.terminal.atMs}ms after terminal)`)
   } catch (e) {
     // terminal_queued is TTL-exempt: retry every poll cycle until success or
@@ -1358,15 +1368,18 @@ const handleRunEvent = (ws, msg) => {
 // timer. Spoof limit: a same-user process with instance_id + runIds can still
 // pass — mailbox output stays UNVERIFIED downstream.
 const handleResumeProof = (ws, msg) => {
-  const instanceId = typeof msg.instance_id === 'string' ? msg.instance_id : ''
+  const instanceId = typeof msg.instance_id === 'string' ? msg.instance_id.slice(0, 200) : ''
   const claimed = Array.isArray(msg.active_run_ids) ? msg.active_run_ids.filter((x) => typeof x === 'string') : []
   const conn = connections.find((c) => c.ws === ws)
   if (!conn || !instanceId || !claimed.length) { log(`event channel: unusable resume_proof (${instanceId ? '' : 'no instance_id '}${claimed.length ? '' : 'empty run list'}) — ignored`); return }
   let moved = 0
   for (const runId of claimed) {
     const rec = runRecords.get(runId)
-    if (!rec || rec.state !== 'active') continue
+    // pending_accept counts too: the extension claiming the runId proves the
+    // run REALLY started (its accept reply was lost mid-flap)
+    if (!rec || (rec.state !== 'active' && rec.state !== 'pending_accept')) continue
     if (rec.instanceId !== instanceId) { log(`event channel: resume_proof instance mismatch for ${runId} — timer keeps running`); continue }
+    if (rec.state === 'pending_accept') rec.state = 'active'
     rec.ownerConn = conn
     clearInterruptTimer(runId)
     moved++
@@ -1430,7 +1443,13 @@ const pollInbound = () => {
   }
   while (inboundQueue.length) {
     const m = mailbox.readMessage(inboundQueue[0].message_id)
-    if (!m || !forwardInbound(m)) break
+    if (!m) {
+      // poison-head guard: a queued reply cleaned up past its TTL must not
+      // block the whole queue — shed it (at-most-once, already checkpointed)
+      inboundQueue.shift()
+      continue
+    }
+    if (!forwardInbound(m)) break
     inboundQueue.shift()
   }
 }
@@ -1444,7 +1463,7 @@ const pollEventChannel = () => {
   try { fs.mkdirSync(BRIDGE_SESSION_DIR, { recursive: true }); fs.writeFileSync(path.join(BRIDGE_SESSION_DIR, '.activity'), new Date().toISOString()) } catch (e) { log(`event channel: pseudo session touch failed: ${e.message}`) }
   try { mailbox.ensurePseudoProfile({ pseudoId: PSEUDO_SESSION_ID, sessionPath: BRIDGE_SESSION_DIR, cwd: path.dirname(STATE_DIR) }) } catch (e) { log(`event channel: pseudo-profile write failed: ${e.message}`) }
   pollInbound()
-  const cleanup = mailbox.cleanupOwnRecords({ pseudoId: PSEUDO_SESSION_ID, isOwnedTarget, now })
+  const cleanup = mailbox.cleanupOwnRecords({ pseudoId: PSEUDO_SESSION_ID, isOwnedTarget, ownedTargetIds: Object.keys(ownedTargets.targets), now })
   if (cleanup.failed) log(`event channel: cleanup partial (removed ${cleanup.removed}, failed ${cleanup.failed}) — retried next cycle`)
   if (inqStateDirty) { writeStateJson('inq_state.json', inqState); inqStateDirty = false }
 }
@@ -1475,7 +1494,15 @@ const dispatchChatWithCallback = async (args, cancelKey, who) => {
   try { parsed = JSON.parse(result.text); if (!parsed || typeof parsed !== 'object') parsed = null } catch (e) { /* non-JSON reply */ }
   if (result.isError || !parsed || parsed.accepted !== true || parsed.run_started !== true) {
     const reason = (parsed && (parsed.reason || parsed.error)) || (result.isError ? String(result.text).slice(0, 300) : 'extension reply missing run_started')
-    dropRecord(rec, 'rejected', reason)
+    if (result.isError && /disconnected while the call was running/.test(reason)) {
+      // socket died mid-dispatch: the accept reply may still be in flight and
+      // the run may REALLY have started — the close handler's grace timer owns
+      // this record now (a resume_proof revives it); the agent already got
+      // the error answer below and falls back to get_chat.
+      log(`event channel: dispatch ${rec.runId} hit a socket death — record held for resume_proof (grace ${INTERRUPT_GRACE_MS / 1000}s)`)
+    } else {
+      dropRecord(rec, 'rejected', reason)
+    }
     return textResult(JSON.stringify({ accepted: false, run_started: false, reason }), true)
   }
   rec.state = 'active'

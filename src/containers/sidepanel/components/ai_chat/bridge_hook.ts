@@ -53,6 +53,10 @@ export interface BridgeChatHandle {
   // run with its evt_ runId so the chat's terminal state machine can emit per
   // runId. No-op when no run is in flight.
   beginTrackedRun?: (runId: string) => void
+  // SYNCHRONOUS instance flag (`this.running`) — NOT the batched React state:
+  // one microtask after send() resolves, state has not flushed yet, so
+  // reading `running()` here would always report false and break run_started.
+  isRunning?: () => boolean
   // worker-pull reply (inbound_message): shown as a labelled UNVERIFIED note in
   // the transcript and stored as a normal service history message.
   deliverPeerNote?: (n: { fromSessionId: string; messageId: string; threadId: string; inReplyTo: string; createdAt: string; body: string }) => void

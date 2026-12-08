@@ -93,9 +93,12 @@ const listInboxMarkerNames = (sessionId) => {
 
 // Write one PeerMessage v1 envelope + its inbox marker. `kind` is 'push'
 // (terminal event, one per runId — idempotent on rewrite) or 'message'
-// (worker-pull). Initial state follows the TARGET profile's auto_receive
-// flag; a missing/GC'd profile reads as 'manual' — the same rule as
-// prodesk-parent/peer-relay.ts persistInboundMailboxRecord.
+// (worker-pull). Initial state: only an EXPLICIT auto_receive:false target
+// profile pins 'manual'; a missing/GC'd profile reads as 'pending' — callback
+// targets are live Pi sessions by contract and a stale-profile 'manual'
+// would silently break the ≤10s auto-delivery SLA. (peer-relay.ts reads the
+// missing case as 'manual' for cross-host envelopes where liveness is not
+// guaranteed; the bridge writes only to configured/live targets.)
 const writeEnvelope = ({ messageId, kind, fromSessionId, toSessionId, threadId, body, now }) => {
   assertMessageId(messageId)
   assertSessionId(fromSessionId)
@@ -104,10 +107,6 @@ const writeEnvelope = ({ messageId, kind, fromSessionId, toSessionId, threadId, 
   if (typeof body !== 'string' || !body) throw new Error('envelope body must be a non-empty string')
   const created = now || new Date().toISOString()
   const profile = readTargetProfile(toSessionId)
-  // missing/GC'd profile reads as PENDING: callback targets are live Pi
-  // sessions by contract (dispatch docs tell the agent to check), and a
-  // stale-profile 'manual' would silently break the ≤10s auto-delivery SLA.
-  // Only an EXPLICIT auto_receive:false profile pins the manual state.
   const state = profile && profile.auto_receive === false ? 'manual' : 'pending'
   const createdAtMs = Date.parse(created)
   const expiresAt = new Date((Number.isFinite(createdAtMs) ? createdAtMs : Date.now()) + MESSAGE_TTL_MINUTES * 60000).toISOString()
@@ -201,6 +200,8 @@ const validateInboundReply = (message, { pseudoId, isOwnedTarget }) => {
   if (!message.in_reply_to || typeof message.in_reply_to !== 'string') return 'missing in_reply_to'
   const parent = readMessage(message.in_reply_to)
   if (!parent || parent.message_id !== message.in_reply_to) return 'parent pull message not found'
+  const parentExp = Date.parse(parent.expires_at)
+  if (!Number.isFinite(parentExp) || parentExp <= Date.now()) return 'parent pull thread no longer valid (expired)'
   if (parent.kind !== 'message' || !String(parent.message_id).startsWith('inq_')) return 'parent is not a pull-thread message (evt_ threads are read-only)'
   if (parent.to_session_id !== message.from_session_id) return 'reply sender is not the pull target'
   if (parent.thread_id !== message.thread_id) return 'thread mismatch with the parent pull message'
@@ -237,7 +238,7 @@ const pickPullTarget = (list, requested) => {
   return { error: `no default target — pass "target" explicitly (${list.map((t) => t.session_id).join(', ')})` }
 }
 
-const cleanupOwnRecords = ({ pseudoId, isOwnedTarget, now }) => {
+const cleanupOwnRecords = ({ pseudoId, isOwnedTarget, ownedTargetIds, now }) => {
   const at = typeof now === 'number' ? now : Date.now()
   let removed = 0
   let failed = 0
@@ -253,6 +254,17 @@ const cleanupOwnRecords = ({ pseudoId, isOwnedTarget, now }) => {
     const r = deleteMessageAndMarker(id, message.to_session_id)
     if (r.marker && r.message) removed++
     else failed++
+  }
+  // convergence pass over EVERY owned target (not just ones seen this cycle):
+  // a marker whose envelope dir is ALREADY gone is an orphan (failed-marker
+  // deletion from a previous cycle) — shed it, retry on failure (next cycle
+  // re-detects it the same way)
+  for (const target of (Array.isArray(ownedTargetIds) ? ownedTargetIds : []).filter((t) => isOwnedTarget(t))) {
+    for (const name of listInboxMarkerNames(target)) {
+      const mid = name.replace(/\.json$/, '')
+      if (readMessage(mid)) continue
+      try { fs.unlinkSync(path.join(messageInboxDir(target), name)) } catch (e) { if (e.code !== 'ENOENT') failed++ }
+    }
   }
   return { removed, failed }
 }
