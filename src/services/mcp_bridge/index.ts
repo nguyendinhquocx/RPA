@@ -52,6 +52,19 @@ const RECONNECT_MIN_MS = 3000
 // the panel should be back within seconds — a 60s cap read as "it hangs"
 const RECONNECT_MAX_MS = 15000
 
+// Panel-lifetime UUID (SPEC-2026-12-07): extension pages are secure contexts
+// with crypto.randomUUID; the template fallback keeps old runtimes honest.
+const newInstanceId = (): string => {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
+  } catch (e) { /* fall through */ }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0
+    const v = ch === 'x' ? r : ((r & 0x3) | 0x8)
+    return v.toString(16)
+  })
+}
+
 type BridgeToolCall = { type: 'tool_call'; id: string; tool: string; args: any; clientName?: string }
 
 // answered even while another tool call is running — static text or plain
@@ -98,6 +111,20 @@ class McpBridgeClient {
   // replaced, which is the usual story behind an unexplained "Disconnected"
   private lastBridgePid: number | null = null
 
+  // SPEC-2026-12-07: panel-lifetime identity — stable across socket
+  // reconnects (so the bridge's resume_proof handoff moves run ownership),
+  // new after an extension reload (old runs become interrupted — by design).
+  private instanceId = newInstanceId()
+  // callback runs still awaiting their terminal event. An entry dies when the
+  // event frame leaves this socket, or when the panel dies.
+  private callbackRuns = new Set<string>()
+  // terminal events captured while the socket was down (flap): flushed after
+  // hello_ok + resume_proof so a mid-flap settle still reaches the bridge.
+  private pendingEvents: ChatRunTerminalEvent[] = []
+  // worker-pull requests awaiting the bridge's send_to_session_result
+  private sendToSessionSeq = 0
+  private sendToSessionPending = new Map<string, { resolve: (r: SendToSessionResult) => void; timer: ReturnType<typeof setTimeout> }>()
+
   // one log line per state change in the Logs tab — noisy retries stay silent.
   // Own log class 'mcp' (renders as [MCP]) so the trail of what Claude does
   // reads at a glance; errors keep the error class (red, in the Error filter)
@@ -136,7 +163,89 @@ class McpBridgeClient {
     }
   }
 
-  detectDevBrowser = () => {
+  constructor() {
+    // worker-pull seam: tools.ts asks, this client carries the frame
+    registerSendToSessionHandler(this.handleSendToSessionRequest)
+  }
+
+  private handleSendToSessionRequest = (text: string, target?: string): Promise<SendToSessionResult> => {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return Promise.resolve({ ok: false, error: 'not connected to the MCP bridge — enable it in Settings > AI and keep the side panel open' })
+    }
+    const id = `s2s_${Date.now()}_${++this.sendToSessionSeq}`
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.sendToSessionPending.delete(id)
+        resolve({ ok: false, error: 'the bridge did not answer the send_to_session request within 10s' })
+      }, 10000)
+      this.sendToSessionPending.set(id, { resolve, timer })
+      try {
+        this.ws!.send(JSON.stringify({ type: 'send_to_session', id, text, ...(target ? { target } : {}) }))
+      } catch (e: any) {
+        clearTimeout(timer)
+        this.sendToSessionPending.delete(id)
+        resolve({ ok: false, error: `send failed — ${(e && e.message) || e}` })
+      }
+    })
+  }
+
+  // Terminal event from the chat's per-runId state machine → bridge frame.
+  // Untracked runIds (owner hand chats, unknown dispatches) emit NOTHING.
+  private handleRunTerminal = (ev: ChatRunTerminalEvent) => {
+    if (!this.callbackRuns.has(ev.runId)) return
+    const frame: Record<string, unknown> = { type: 'event', run_id: ev.runId, kind: ev.kind, summary: ev.summary, ended_at: ev.endedAt, seq: 1 }
+    if (ev.saveFailed) frame.save_failed = true
+    this.sendEventFrame(frame, ev.runId)
+  }
+
+  private sendEventFrame = (frame: Record<string, unknown>, runId: string) => {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify(frame))
+        this.callbackRuns.delete(runId)
+        return
+      } catch (e) { /* socket broke mid-send — fall through to the flap queue */ }
+    }
+    this.pendingEvents.push({ runId, kind: frame.kind as ChatRunTerminalEvent['kind'], summary: String(frame.summary || ''), saveFailed: frame.save_failed === true, endedAt: String(frame.ended_at || new Date().toISOString()) })
+    if (this.pendingEvents.length > 20) this.pendingEvents.shift()
+  }
+
+  // after hello_ok (socket OPEN): resume_proof first, then queued frames
+  private flushPendingEvents = () => {
+    try {
+      this.ws?.send(JSON.stringify({ type: 'resume_proof', instance_id: this.instanceId, active_run_ids: [...this.callbackRuns] }))
+    } catch (e) { /* close handler cleans up */ }
+    for (const ev of this.pendingEvents.splice(0)) {
+      const frame: Record<string, unknown> = { type: 'event', run_id: ev.runId, kind: ev.kind, summary: ev.summary, ended_at: ev.endedAt, seq: 1 }
+      if (ev.saveFailed) frame.save_failed = true
+      this.sendEventFrame(frame, ev.runId)
+    }
+  }
+
+  private handleInboundMessage = (msg: any) => {
+    // worker-pull reply: rpa_send.v1 body JSON, raw text as fallback
+    let body = ''
+    try {
+      const parsed = JSON.parse(String(msg.body || ''))
+      body = typeof parsed.text === 'string' ? parsed.text : String(msg.body || '')
+    } catch (e) { body = String(msg.body || '') }
+    const chat = getChatForBridge()
+    if (!chat || !chat.deliverPeerNote) {
+      this.log(`peer reply from ${msg.from_session_id || '?'} arrived but the AI Chat pane is not mounted — dropped (ask the sidebar agent to send_to_session again)`)
+      return
+    }
+    this.log(`peer reply from agent session ${msg.from_session_id || '?'} — shown in AI Chat as an UNVERIFIED note`)
+    chat.deliverPeerNote({
+      fromSessionId: String(msg.from_session_id || ''),
+      messageId: String(msg.message_id || ''),
+      threadId: String(msg.thread_id || ''),
+      inReplyTo: String(msg.in_reply_to || ''),
+      createdAt: String(msg.created_at || ''),
+      body
+    })
+  }
+
+  private detectDevBrowser = () => {
     isDevTestBrowser().then(dev => { this.devBrowser = dev })
   }
 
@@ -194,7 +303,9 @@ class McpBridgeClient {
         version: (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '',
         // Explicit capability from the extension process. A new Node bridge
         // cannot assume this browser has loaded code that understands image_data.
-        features: ['send_chat.image_data.v1'],
+        features: ['send_chat.image_data.v1', 'send_chat.callback.v1'],
+        // Panel-lifetime identity (SPEC-2026-12-07) — resume_proof keys off it
+        instance_id: this.instanceId,
         // native Desktop Automation host version ('' = not installed /
         // unknown yet) — the probe fills it shortly after startup, and the
         // bridge shows it in bridge_status for external runners
@@ -238,8 +349,20 @@ class McpBridgeClient {
         // The 3 s antd message sat over the tab row and blocked tab selection
         // on every panel open / bridge reconnect (2026-09-09).
         this.showLogsTab()
+        // SPEC-2026-12-07: claim our active runs back after a reconnect (the
+        // bridge's 15s interrupt grace covers short flaps), then flush any
+        // terminal events captured while the socket was down.
+        this.flushPendingEvents()
       } else if (msg.type === 'tool_call') {
         this.handleToolCall(msg as BridgeToolCall)
+      } else if (msg.type === 'inbound_message') {
+        // worker-pull reply from a configured agent session (SPEC-2026-12-07)
+        this.handleInboundMessage(msg)
+      } else if (msg.type === 'send_to_session_result' && msg.id && this.sendToSessionPending.has(msg.id)) {
+        const pending = this.sendToSessionPending.get(msg.id)!
+        this.sendToSessionPending.delete(msg.id)
+        clearTimeout(pending.timer)
+        pending.resolve({ ok: true, delivered: msg.delivered !== false, threadHint: msg.thread_hint, error: msg.error })
       } else if (msg.type === 'cancel' && msg.id) {
         this.cancelledIds.add(msg.id)
         // The client withdrew the call (Claude Code: the user rejected the
@@ -675,6 +798,9 @@ class McpBridgeClient {
             reply({ text: 'Error: send_chat needs a "message" string.', isError: true })
             break
           }
+          // SPEC-2026-12-07: callback dispatch — the bridge pre-generates the
+          // runId (evt_...) as this call's ws id and expects a structured reply.
+          const isCallback = !!(call.args && typeof call.args.callback_mailbox === 'string' && call.args.callback_mailbox.trim())
           // fail-closed: receiving a RAW image_path means the MCP bridge owner
           // (the node process) predates image_path support — it forwards args
           // it cannot convert instead of an image_data dataURL. Text would be
@@ -758,6 +884,21 @@ class McpBridgeClient {
                     : sendResult === 'rejected:consent' ? 'the AI provider needs a one-time setup choice in the panel.'
                       : 'the message is empty (no text and no attachment).'
             reply({ text: `Error: send_chat was refused — ${reason}`, isError: true })
+            break
+          }
+          // SPEC-2026-12-07 callback dispatch: structured reply; the runId is
+          // THIS call's ws id (evt_...). run_started detects the debug/no-run
+          // paths that accept without launching a run — the bridge then drops
+          // its provisional record instead of waiting forever.
+          if (isCallback) {
+            const runStarted = chat.running()
+            if (runStarted) {
+              if (chat.beginTrackedRun) chat.beginTrackedRun(call.id)
+              this.callbackRuns.add(call.id)
+              reply({ text: JSON.stringify({ accepted: true, run_started: true, run_id: call.id }) })
+            } else {
+              reply({ text: JSON.stringify({ accepted: true, run_started: false, reason: 'accepted but no chat run started (debug/no-run path) — no callback will arrive' }) })
+            }
             break
           }
           reply({ text: 'Chat message sent — the agent is running. Poll get_chat; running:false means the turn finished.' })
@@ -1119,6 +1260,9 @@ export function initMcpBridge (): void {
   instance.detectDevBrowser()
   store.subscribe(instance.sync)
   instance.sync()
+  // SPEC-2026-12-07: the chat's terminal state machine reports through this
+  // sink; the client drops runIds it never dispatched (owner hand chats).
+  registerChatEventSink({ onRunTerminal: (ev) => instance!.handleRunTerminal(ev) })
 
   // Surface bg.js's open_panel action trail (mcp_reopen_trace) in the Logs
   // tab: those actions run when nobody is watching, so this trail is the

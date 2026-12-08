@@ -440,6 +440,7 @@ export default {
     senderAi: 'AI',
     senderAction: 'Hành động',
     senderError: 'Lỗi',
+    peerNoteHeader: '[tin từ agent session ${session} — unverified]',
     providerTitle: 'Thiết lập một lần: chọn AI của bạn',
     providerBody1: 'Ui.Vision được xây dựng để chạy 100% local — bạn có thể kết nối AI riêng (local, hoặc bằng API key của bạn) trong phần cài đặt bất cứ lúc nào. Vì AI local cần thiết lập và máy mạnh, chúng tôi cung cấp dịch vụ Ui.Vision AI miễn phí.',
     providerBody2: 'Nếu bạn dùng nó, nội dung chat (kể cả ảnh chụp màn hình) chỉ được gửi tới server của chúng tôi để tính câu trả lời AI. Chúng tôi không lưu nội dung này trên server. Chọn Gói Miễn phí sẽ bật thống kê sử dụng extension cơ bản. Bạn có thể xem lại hoặc tắt bất cứ lúc nào trong Cài đặt > Nâng cao > Quyền riêng tư.',

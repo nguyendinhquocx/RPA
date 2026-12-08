@@ -9,7 +9,7 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import { State } from '@/reducers/state'
 import './ai-chat.scss'
 import { ConversationAttachment, ConversationImage, ConversationItem, Sender } from './ai_conversation'
-import { registerChatForBridge } from './bridge_hook'
+import { registerChatForBridge, getChatEventSink } from './bridge_hook'
 import { ATTACH_ACCEPT, ATTACH_MAX_FILES, ATTACH_MAX_TOTAL_TEXT_BYTES, formatSize, ingestDataUrlImage, ingestFile } from './attachments'
 import { buildCanonical, enqueueStorageOp, isQuotaError, readStoredCanonical, writeStoredCanonical, type CanonicalConversation } from './chat_persist'
 import { type HistorySnapshot, type SettledEvent } from '@/services/ai/macro_agent/service'
@@ -159,6 +159,19 @@ const fileMetaLabel = (a: ConversationAttachment): string => {
 // static glyph for text-file chips (constant, not an inline JSX string)
 const FILE_CHIP_GLYPH = 'TXT'
 
+// UTF-8-byte-bounded truncation for the callback summary (≤2 KiB) — slicing
+// code units could split a surrogate pair, so shrink by whole characters.
+const truncateUtf8 = (text: string, maxBytes: number): string => {
+  let s = typeof text === 'string' ? text : ''
+  try {
+    const enc = new TextEncoder()
+    while (s.length > 0 && enc.encode(s).length > maxBytes) s = s.slice(0, Math.max(0, Math.floor(s.length * 0.9)))
+  } catch (e) {
+    s = s.slice(0, maxBytes)
+  }
+  return s
+}
+
 // AI chat = macro assistant. The agent reads/edits the macro in the editor,
 // runs it through the player, inspects the page and iterates — it does not
 // click around via computer use (that mode was removed from the chat; the
@@ -181,6 +194,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // Last history state that crossed the settled commit point. A live turn can
   // mutate service.messages before it settles, so saves must use this snapshot.
   committedSnapshot: HistorySnapshot | null = null
+  // SPEC-2026-12-07 callback tracking: the bridge client tags an accepted run
+  // with its evt_ runId; the terminal state machine below owns ONE atomic
+  // transition per runId — done/error/stopped. `interrupted` is synthesized
+  // by the bridge and never emitted here. Null = untracked (owner hand chats
+  // emit nothing).
+  trackedRun: { runId: string; runSeq: number; terminal: 'done' | 'error' | 'stopped' | null; saveFailed: boolean } | null = null
   // fixed per mount so the randomly picked creation chip in the welcome
   // screen doesn't change on every re-render
   welcomeChipSeed = Math.random()
@@ -273,7 +292,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       newChat: this.newChat,
       transcript: () => this.state.conversation,
       running: () => this.state.processRunning,
-      stop: this.stop
+      stop: this.stop,
+      beginTrackedRun: this.beginTrackedRun,
+      deliverPeerNote: this.deliverPeerNote
     })
   }
 
@@ -568,6 +589,10 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       })
       .then(() => {
         if (runSeq !== this.runSeq) return
+        // settle guard (F1): a stopped/newChat'ed runId keeps its terminal —
+        // done only on a clean finish of the tracked run.
+        if (this.trackedRun && this.trackedRun.runSeq === runSeq && !this.trackedRun.terminal) this.emitTerminalIfTracked('done')
+        this.clearTrackedRunFor(runSeq)
         this.running = false
         this.activeHistoryTurnId = null
         this.activeUiRunSeq = null
@@ -576,6 +601,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       .catch((error) => {
         if (runSeq !== this.runSeq) return
         console.log('error:>> ', error)
+        if (this.trackedRun && this.trackedRun.runSeq === runSeq && !this.trackedRun.terminal) this.emitTerminalIfTracked('error')
+        this.clearTrackedRunFor(runSeq)
         this.running = false
         this.setState({ processRunning: false, statusText: '' })
         this.addConversation('Error', error.message, true)
@@ -587,8 +614,62 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   }
 
   stop = () => {
+    // terminal state machine (F1): stopped lands BEFORE the running flags
+    // drop, so a later settle of this runId cannot overwrite it with done.
+    this.emitTerminalIfTracked('stopped')
     this.running = false
     this.setState({ processRunning: false, statusText: '' })
+  }
+
+  // ------------------------------------------------------------ callback run tracking (SPEC-2026-12-07)
+
+  // Called by the bridge client right after send() accepted a callback
+  // dispatch — same synchronous task, so this.activeUiRunSeq is the run.
+  beginTrackedRun = (runId: string) => {
+    if (!this.running || this.activeUiRunSeq == null) return
+    this.trackedRun = { runId, runSeq: this.activeUiRunSeq, terminal: null, saveFailed: false }
+  }
+
+  // ONE atomic transition per runId; the sink (bridge client) is best-effort.
+  emitTerminalIfTracked = (kind: 'done' | 'error' | 'stopped') => {
+    const t = this.trackedRun
+    if (!t || t.terminal) return
+    t.terminal = kind
+    try {
+      getChatEventSink()?.onRunTerminal({ runId: t.runId, kind, summary: this.captureRunSummary(t.runSeq), saveFailed: t.saveFailed, endedAt: new Date().toISOString() })
+    } catch (e) { /* never break the chat on sink errors */ }
+  }
+
+  clearTrackedRunFor = (runSeq: number) => {
+    if (this.trackedRun && this.trackedRun.runSeq === runSeq) this.trackedRun = null
+  }
+
+  // Summary of THIS run only (its own runSeq prefix) at settle time — never
+  // the "last transcript turn", which could belong to a newer run (F6).
+  captureRunSummary = (runSeq: number): string => {
+    const items = this.state.conversation.filter((it) => it.runSeq === runSeq)
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i]
+      if (it.sender === 'AI' && it.message) return truncateUtf8(it.message, 2048)
+    }
+    return ''
+  }
+
+  // Worker-pull reply (inbound_message): labelled UNVERIFIED note in the
+  // transcript + a normal service history message, persisted like any turn.
+  deliverPeerNote = (n: { fromSessionId: string; messageId: string; threadId: string; inReplyTo: string; createdAt: string; body: string }) => {
+    const header = t('aiChat.peerNoteHeader', { session: n.fromSessionId || 'unknown' })
+    const text = `${header}\n${n.body}`
+    this.addConversation('Action', text)
+    try {
+      const service = this.getMacroAgentService()
+      service.injectPeerNote(text)
+      if (this.activeUiRunSeq == null) {
+        const snapshot = service.exportHistorySnapshot()
+        this.committedSnapshot = snapshot
+        this.commitSave(snapshot, this.saveGeneration)
+      }
+    } catch (e) { /* note stays UI-only on service errors */ }
   }
 
   // works during a run too: the click means "abandon this run and start
@@ -597,6 +678,10 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   newChat = async () => {
     if (!this.hydrated) await this.readyPromise
     if (!this.mounted) return
+    // terminal state machine (F1): stopped lands BEFORE the generation bump /
+    // handle clears, exactly like the Stop button.
+    this.emitTerminalIfTracked('stopped')
+    this.trackedRun = null
     this.running = false
     this.activeHistoryTurnId = null
     this.activeUiRunSeq = null
@@ -695,6 +780,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       try {
         await writeStoredCanonical(canonical)
       } catch (e) {
+        if (this.trackedRun) this.trackedRun.saveFailed = true
         if (isQuotaError(e)) {
           this.quotaTrimAndRetry(gen, 1)
         } else {
@@ -713,10 +799,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     if (!this.mounted || gen !== this.saveGeneration) return
     // Never mutate live provider history while a turn is still producing it.
     if (this.activeUiRunSeq != null) {
+      if (this.trackedRun) this.trackedRun.saveFailed = true
       message.error(t('aiChat.attachSaveFailed'))
       return
     }
     if (attempt > 2) {
+      if (this.trackedRun) this.trackedRun.saveFailed = true
       message.error(t('aiChat.attachSaveFailed'))
       return
     }
@@ -737,6 +825,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       // then remove only UI rows carrying the same persisted turn identity.
       const droppedTurnId = service.trimOldestTurnRange()
       if (droppedTurnId == null) {
+        if (this.trackedRun) this.trackedRun.saveFailed = true
         message.error(t('aiChat.attachSaveFailed'))
         return
       }

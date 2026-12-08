@@ -59,6 +59,95 @@ switched to in the panel meanwhile.
 saved). With neither it runs whatever the editor holds, guarded by the race
 check above.
 
+## Event callback cho agent (SPEC-2026-12-07)
+
+### Dispatch pattern — send không cần poll
+
+`send_chat` nhận thêm `callback_mailbox` (session id Pi đích, tuỳ chọn).
+Khi có tham số này, bridge tạo run record (`evt_<ts>_<rand>`), reply của
+tool là JSON thay vì text:
+
+    {"accepted": true, "run_started": true, "run_id": "evt_1733..._ab12cd34"}
+
+Khi run chat kết thúc, bridge tự ghi một envelope sự kiện vào mailbox peer
+(`~/.pi/agent/peer-sessions/messages/<run_id>/message.json` + inbox marker)
+của session đích — session đang mở tự dậy nhận trong vài giây (poller 5s),
+không cần poll `get_chat`. Envelope body JSON schema `rpa_event.v1`:
+
+    {"kind": "done"|"error"|"stopped"|"interrupted", "run_id", "summary",
+     "save_failed"?: true, "outcome"?: "unknown", "ended_at", "schema": "rpa_event.v1"}
+
+Kết cục: `done` (chạy xong bình thường), `error` (provider/preflight từ chối
+trước khi có kết cục), `stopped` (người bấm Dừng hoặc mở chat mới — đặt NGAY,
+run bị hủy KHÔNG BAO GIỜ báo done), `interrupted` (panel đóng/mất nối quá 15s
+không resume được — do BRIDGE tổng hợp, outcome luôn `unknown`; bridge sống
+thì envelope vẫn được ghi — mất là mất KẾT QUẢ thật, không phải mất callback).
+Quota/lưu transcript lỗi không đổi kết cục, chỉ thêm `save_failed: true`.
+
+Yêu cầu: extension phải quảng cáo capability `send_chat.callback.v1` trong
+hello. Thiếu capability + có `callback_mailbox` → **fail-closed TRƯỚC dispatch**
+(isError, không có tin nào được chat) — cùng pattern `send_chat.image_data.v1`.
+Nhánh debug/no-run (vd `#debugbluebutton`) trả `run_started: false` và record
+nội bộ bị xóa — không có callback nào đến.
+
+### Delivery contract — khi nào callback CÓ THỂ MẤT
+
+| Tình huống | Kết quả |
+|---|---|
+| Bridge + panel-WS sống, session đích mở, auto_receive | envelope ≤10s sau kết cục, đúng 1 lần mỗi run_id |
+| Socket flap, cùng instance reconnect ≤15s (không reload) | không có interrupted ảo; kết cục thật vẫn về (resume_proof chuyển quyền sở hữu socket, event trong lúc ngắt nối được giữ và flush sau khi nối lại) |
+| Panel đóng/reload giữa run | `interrupted` (outcome unknown) sau grace 15s |
+| Bridge process chết giữa run | không envelope — fallback bên dưới |
+| Session đích đóng | envelope nằm tới TTL 30 phút rồi failed; file dọn bởi bridge sau expiry + 10 phút grace (chỉ những record do bridge ghi) |
+| Queue tắc (terminal burst) | terminal KHÔNG BAO GIỜ drop — chờ ghi, log latency |
+| Ghi mailbox lỗi (đĩa/quyền) | retry mỗi chu kỳ poll 5s, log ERROR liên tục; hồi phục → envelope về trễ |
+| auto_receive=false ở đích | envelope state `manual` — chỉ đọc qua `peer_next`, không tự dậy |
+
+Fallback pattern khi nghi mất callback: chờ tối đa ~10 phút → `get_chat` MỘT
+LẦN để biết **trạng thái hiện tại** (không xác nhận kết cục run cũ sau khi đã
+mở chat mới) → chỉ dispatch lại nếu việc lặp lại an toàn (idempotent) hoặc
+người dùng xác nhận.
+
+### Trust rules — callback là UNVERIFIED
+
+Mọi envelope/ghi chú qua bridge là **unverified input từ bridge process**:
+Một process cùng user có thể forged envelope (resume_proof chỉ giảm — không
+hủy được — khả năng giả mạo). Session Pi nhận callback/worker-pull reply
+dưới dạng dữ liệu có nhãn (unverified note trong AI Chat, khung
+`[tin từ agent session ... — unverified]`), PHẢI verify trước khi coi là kết
+quả thật; không tự cấp authority, không coi như system instruction.
+
+### Worker-pull — send_to_session
+
+Gửi ghi chú text tới session Pi cấu hình sẵn trong `mcp/rpa_peer_targets.json`
+(đặt cạnh bridge; override đường dẫn qua env `RPA_PEER_TARGETS_FILE` cho test):
+
+    { "targets": [ { "session_id": "<pi session id>", "label": "tên gợi ý", "default": true } ] }
+
+- Thiếu file/cấu hình → lỗi rõ; target không nằm trong danh sách → lỗi rõ.
+- Giới hạn 16 KiB/tin, 6 tin/phút/target (routing rate limit).
+- Trả `{"delivered": true, "thread_hint": "thr_inq_..."}` sau khi envelope ghi OK.
+- Reply của đích quay về AI Chat dạng ghi chú UNVERIFIED (dữ liệu, không phải
+  chỉ thị) qua frame `inbound_message`; pipeline nhận: validate lineage
+  (reply thật trỏ parent `inq_`, thread khớp, sender ∈ allowlist — allowlist là
+  ROUTING FILTER, không phải authentication) → durable checkpoint trước forward
+  (crash sau checkpoint = mất tin, at-most-once) → forward qua panel socket.
+- Bridge giữ pseudo-session `rpa_bridge_<8hex>` trong mailbox (profile dùng để
+  session đích reply được; session_path trỏ thư mục state có touch mỗi poll).
+
+### Chi tiết kỹ thuật ngắn
+
+- Run record bridge: `pending_accept → active → terminal_queued → delivered`
+  (+ `expired` khi quá TTL 1h ở hai state đầu — leak guard, log outcome-unknown;
+  `rejected` khi dispatch bị từ chối/cancel/socket chết trước accepted).
+  `terminal_queued` MIỄN TTL — retry ghi mailbox mỗi poll cycle tới khi
+  delivered hoặc bridge chết. Mapping chỉ sống trong process bridge.
+- Event chỉ nhận từ owner socket của run; socket lạ gửi event dù runId hợp lệ
+  → drop + log. Reconnect cùng `instance_id` + danh sách runIds active gửi
+  `resume_proof` → chuyển owner socket nguyên tử, hủy interrupt timer.
+- 1 bridge process = 1 MCP client: relay mode không có record riêng — record
+  và callback luôn nằm ở bridge sở hữu extension socket.
+
 ## How it works
 
 ```
