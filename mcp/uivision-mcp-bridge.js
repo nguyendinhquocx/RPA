@@ -1492,6 +1492,14 @@ const dispatchChatWithCallback = async (args, cancelKey, who) => {
   if (result.cancelled) { dropRecord(rec, 'rejected', 'MCP client cancelled the dispatch'); return { cancelled: true } }
   let parsed = null
   try { parsed = JSON.parse(result.text); if (!parsed || typeof parsed !== 'object') parsed = null } catch (e) { /* non-JSON reply */ }
+  // Debug / no-run answers (accepted:true + run_started:false) are NOT errors:
+  // the call is accepted, there is just no run to track — answer the spec
+  // contract {accepted:true, run_started:false, reason} and drop the record.
+  if (!result.isError && parsed && parsed.accepted === true && parsed.run_started === false) {
+    const reason = parsed.reason || 'no chat run started (answered without a run)'
+    dropRecord(rec, 'rejected', `no-run reply — ${reason}`)
+    return textResult(JSON.stringify({ accepted: true, run_started: false, reason }), false)
+  }
   if (result.isError || !parsed || parsed.accepted !== true || parsed.run_started !== true) {
     const reason = (parsed && (parsed.reason || parsed.error)) || (result.isError ? String(result.text).slice(0, 300) : 'extension reply missing run_started')
     if (result.isError && /disconnected while the call was running/.test(reason)) {
