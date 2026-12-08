@@ -1467,7 +1467,9 @@ const dispatchChatWithCallback = async (args, cancelKey, who) => {
   const rec = { runId, instanceId: conn.instanceId || null, ownerConn: conn, mailboxSession, state: 'pending_accept', createdAt: Date.now(), buffered: [], terminal: null }
   runRecords.set(runId, rec)
   trackOwnedTarget(mailboxSession)
-  const result = await callExtensionTool(runId, 'send_chat', args, who, null)
+  // pin the exact conn the capability was checked on: a fresh hello racing in
+  // between must not route the dispatch to a different socket (owner mismatch)
+  const result = await callExtensionTool(runId, 'send_chat', args, who, conn)
   if (result.cancelled) { dropRecord(rec, 'rejected', 'MCP client cancelled the dispatch'); return { cancelled: true } }
   let parsed = null
   try { parsed = JSON.parse(result.text); if (!parsed || typeof parsed !== 'object') parsed = null } catch (e) { /* non-JSON reply */ }
