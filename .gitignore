@@ -34,3 +34,6 @@ vendor/
 /logs/**
 /settings.json
 /keys.json
+
+# bridge event channel state (SPEC-2026-12-07) — runtime-only, never commit
+mcp/state/
