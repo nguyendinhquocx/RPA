@@ -1,9 +1,10 @@
-# Spec: Event channel 2 chiều RPA ↔ agent Pi/Li — send_chat callback + worker-pull — rev3.2
+# Spec: Event channel 2 chiều RPA ↔ agent Pi/Li — send_chat callback + worker-pull — rev3.3
 
 > rev1: tổng hợp 3 scout reports (mailbox-route-GLM, pi-harness-LUNA, rpa-code-TERRA — 2026-12-07) + thảo luận owner.
 > rev2: merge re-review 2 lens (15 findings). rev3: merge verify vòng 2 (rev2-verify-terra — 9/15 FIXED-OK, 6 điểm nhất quán): (A2/M5) bỏ mâu thuẫn "mất do queue overflow" — terminal queue không drop; quy định outcome khi ghi mailbox thất bại; (A3/A5) chốt reconnect handoff protocol `resume_proof` + atomic ownerSocketId transfer; (A8) ownership 3 scripts mcp/dev/ = parent; (M1) predicate cleanup thống nhất 1 chỗ; (M2) lineage worker-pull trỏ parent `inq_`, consume order thống nhất validate→checkpoint→forward, allowlist = routing filter không phải authentication; (M3) chốt pseudo-profile session_path + lifecycle heartbeat.
 > rev3.2: terminal peer-mailbox body is Markdown `rpa_event.v2` instead of serialized JSON; immediate MCP `send_chat` response stays JSON. Run identity and terminal fields remain visible as Markdown labels.
-> Current revision: rev3.2 (the implementation and UAT contract).
+> rev3.3: callback summary over the ≤2 KiB cap now ends with a truncation mark `_(bị cắt ở 2 KiB — bản đầy đủ trong sidebar)_` so receivers can tell capped summaries from genuinely unfinished text; total summary stays ≤2 KiB UTF-8. Verified live: long HN top-10 callback (run `evt_1796812850946_cd564baf`) rendered stable Markdown; fresh-session docs dispatch gate PASS (child session 486db90b).
+> Current revision: rev3.3 (the implementation and UAT contract).
 
 ## Context Snapshot
 
@@ -205,7 +206,7 @@ sequenceDiagram
 ### Task 2: Extension — terminal state machine + correlation + emit
 - Acceptance:
   - Terminal state per-runId: `running → stopped` đặt NGAY tại Stop/newChat (trước generation bump/xóa handle); settle guard theo runId; `done` chỉ khi hoàn tất bình thường; `error` cho preflight/provider reject chưa terminal; quota/save failure giữ kind + `save_failed:true`.
-  - Summary chụp theo runId/`historyTurnId` tại settle, ≤2KiB UTF-8, fallback `""`; không đọc last-transcript.
+  - Summary chụp theo runId/`historyTurnId` tại settle, ≤2KiB UTF-8 kể cả marker, fallback `""`; nội dung vượt cap → cắt + nối marker `_(bị cắt ở 2 KiB — bản đầy đủ trong sidebar)_`; không đọc last-transcript.
   - `instance_id` (panel lifetime UUID) trong hello; giữ qua reconnect; event frame mang `run_id` + kind + seq; emit đúng 1 lần per runId; owner chat tay → 0 event.
   - Inbound `inbound_message` → context note có khung `[tin từ agent session X — unverified]` trong transcript UI + history, không system instruction; không phá persist canonical v3 (note là uiItems/service message chuẩn rev7).
 - Reproduce: `node mcp/dev/dev-extension-terminal-test.js` (script do PARENT tạo; mô phỏng settle paths qua harness WS fake bridge: Stop-đang-chờ-API, Stop-rồi-send-mới, newChat-rồi-promise-cũ-resolve, provider-error-trước/sau-Stop, quota-trim-giữa-run, generation-mismatch, flap+resume_proof→event-sau-flap-vẫn-nhận, reload-instance-mới→interrupted; assert kind đúng + 1 lần)

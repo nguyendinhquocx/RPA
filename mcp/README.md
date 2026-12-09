@@ -97,6 +97,8 @@ run bị hủy KHÔNG BAO GIỜ báo done), `interrupted` (panel đóng/mất n�
 không resume được — do BRIDGE tổng hợp, outcome luôn `unknown`; bridge sống
 thì envelope vẫn được ghi — mất là mất KẾT QUẢ thật, không phải mất callback).
 Quota/lưu transcript lỗi không đổi kết cục, body Markdown thêm nhãn `Transcript save: failed`.
+Summary là tin nhắn AI cuối cùng của run, giới hạn ≤2 KiB UTF-8; vượt cap thì cắt
+và nối marker `_(bị cắt ở 2 KiB — bản đầy đủ trong sidebar)_` (rev3.3).
 
 Yêu cầu: extension phải quảng cáo capability `send_chat.callback.v1` trong
 hello; `bridge_status` xác nhận bằng dòng `extension-capability: send_chat.callback.v1=1`.

@@ -162,6 +162,19 @@ const FILE_CHIP_GLYPH = 'TXT'
 
 // UTF-8-byte-bounded truncation for the callback summary (≤2 KiB) — slicing
 // code units could split a surrogate pair, so shrink by whole characters.
+const CALLBACK_SUMMARY_MAX_BYTES = 2048
+// Appended when the AI's final message exceeds the cap, so the receiving
+// agent can tell a capped summary from a genuinely unfinished one (rev3.3).
+const CALLBACK_SUMMARY_TRUNCATED_MARK = '\n\n_(bị cắt ở 2 KiB — bản đầy đủ trong sidebar)_'
+
+const utf8ByteLength = (text: string): number => {
+  try {
+    return new TextEncoder().encode(text).length
+  } catch (e) {
+    return text.length
+  }
+}
+
 const truncateUtf8 = (text: string, maxBytes: number): string => {
   let s = typeof text === 'string' ? text : ''
   try {
@@ -669,7 +682,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     const items = this.state.conversation.filter((it) => it.runSeq === runSeq)
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i]
-      if (it.sender === 'AI' && it.message) return truncateUtf8(it.message, 2048)
+      if (it.sender === 'AI' && it.message) {
+        const raw = it.message
+        if (utf8ByteLength(raw) <= CALLBACK_SUMMARY_MAX_BYTES) return raw
+        // Cut + mark: total stays ≤2 KiB UTF-8 and the receiver knows the
+        // summary was capped, not genuinely unfinished (spec rev3.3).
+        const budget = CALLBACK_SUMMARY_MAX_BYTES - utf8ByteLength(CALLBACK_SUMMARY_TRUNCATED_MARK)
+        return truncateUtf8(raw, budget) + CALLBACK_SUMMARY_TRUNCATED_MARK
+      }
     }
     return ''
   }
