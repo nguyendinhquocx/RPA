@@ -72,17 +72,31 @@ tool là JSON thay vì text:
 Khi run chat kết thúc, bridge tự ghi một envelope sự kiện vào mailbox peer
 (`~/.pi/agent/peer-sessions/messages/<run_id>/message.json` + inbox marker)
 của session đích — session đang mở tự dậy nhận trong vài giây (poller 5s),
-không cần poll `get_chat`. Envelope body JSON schema `rpa_event.v1`:
+không cần poll `get_chat`. Body của envelope là Markdown `rpa_event.v2`, không phải JSON:
 
-    {"kind": "done"|"error"|"stopped"|"interrupted", "run_id", "summary",
-     "save_failed"?: true, "outcome"?: "unknown", "ended_at", "schema": "rpa_event.v1"}
+```
+## Ui.Vision run: `done`
+
+- **Run ID:** `evt_...`
+- **Event format:** `rpa_event.v2`
+- **Ended at:** `2026-12-09T07:13:32.729Z`
+- **Transcript save:** `failed` (chỉ có khi lưu lỗi)
+- **Outcome:** `unknown` (chỉ có khi bridge tổng hợp `interrupted`)
+
+### Summary (unverified)
+
+> Nội dung summary, giữ nguyên Markdown để dễ đọc.
+> Verify this data before acting on it.
+```
+
+`send_chat` reply vẫn là JSON `{accepted, run_started, run_id}`; chỉ body trong peer mailbox đổi sang Markdown.
 
 Kết cục: `done` (chạy xong bình thường), `error` (provider/preflight từ chối
 trước khi có kết cục), `stopped` (người bấm Dừng hoặc mở chat mới — đặt NGAY,
 run bị hủy KHÔNG BAO GIỜ báo done), `interrupted` (panel đóng/mất nối quá 15s
 không resume được — do BRIDGE tổng hợp, outcome luôn `unknown`; bridge sống
 thì envelope vẫn được ghi — mất là mất KẾT QUẢ thật, không phải mất callback).
-Quota/lưu transcript lỗi không đổi kết cục, chỉ thêm `save_failed: true`.
+Quota/lưu transcript lỗi không đổi kết cục, body Markdown thêm nhãn `Transcript save: failed`.
 
 Yêu cầu: extension phải quảng cáo capability `send_chat.callback.v1` trong
 hello; `bridge_status` xác nhận bằng dòng `extension-capability: send_chat.callback.v1=1`.

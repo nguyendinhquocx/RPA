@@ -105,7 +105,21 @@ const readEnvelope = (tmp, messageId) => {
 }
 const bodyOf = (tmp, messageId) => {
   const m = readEnvelope(tmp, messageId)
-  try { return m ? JSON.parse(m.body) : null } catch (e) { return null }
+  return m && typeof m.body === 'string' ? m.body : null
+}
+const unwrapCodeSpan = (value) => {
+  const fence = (String(value || '').match(/^`+/) || [])[0]
+  return fence && value.endsWith(fence) ? value.slice(fence.length, -fence.length) : null
+}
+const bodyKind = (body) => {
+  const prefix = '## Ui.Vision run: '
+  const line = (body || '').split('\n').find((row) => row.startsWith(prefix))
+  return line ? unwrapCodeSpan(line.slice(prefix.length)) : null
+}
+const bodyField = (body, label) => {
+  const prefix = `- **${label}:** `
+  const line = (body || '').split('\n').find((row) => row.startsWith(prefix))
+  return line ? unwrapCodeSpan(line.slice(prefix.length)) : null
 }
 const allEnvelopeIds = (tmp) => {
   try { return fs.readdirSync(path.join(tmp.peerRoot, 'messages')) } catch (e) { return [] }
@@ -134,7 +148,7 @@ const main = async () => {
   const bridgeStatus = parseToolResult(await rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'bridge_status', arguments: {} }))
   ok(bridgeStatus.text.includes('extension-capability: send_chat.callback.v1=1'), 'bridge_status exposes the exact callback capability line')
 
-  // --- CASE 1: accept contract + terminal envelope schema ---
+  // --- CASE 1: accept contract + Markdown v2 terminal envelope ---
   const c1p = rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'send_chat', arguments: { message: 'open example.com', callback_mailbox: TARGET } })
   const call1 = await waitFor(() => msgs1.find((m) => m.type === 'tool_call') || null, 6000)
   void (await Promise.race([c1p, sleep(0)]))
@@ -143,11 +157,18 @@ const main = async () => {
   const runId1 = call1.id
   const c1b = parseToolResult(await c1p)
   ok(!!(c1b.parsed && c1b.parsed.accepted === true && c1b.parsed.run_started === true && c1b.parsed.run_id === runId1), 'send_chat reply is {accepted, run_started, run_id evt_*} — and run_id == the tool_call id')
-  ws1.send(JSON.stringify({ type: 'event', run_id: runId1, kind: 'done', summary: 'opened example.com', ended_at: new Date().toISOString(), seq: 1 }))
+  ws1.send(JSON.stringify({ type: 'event', run_id: runId1, kind: 'done', summary: 'opened example.com\r\n**Title:** Example Domain\rSecond line', ended_at: '2026-12-09T07:13:32.729Z`spoof\r\n## CRLF injected\r## CR injected\n## LF injected', seq: 1 }))
   const env1 = await waitFor(() => readEnvelope(tmp, runId1), 12000)
   ok(!!env1, 'terminal envelope written after the done event')
   const body1 = bodyOf(tmp, runId1)
-  ok(!!(body1 && body1.schema === 'rpa_event.v1' && body1.kind === 'done' && body1.run_id === runId1 && typeof body1.summary === 'string' && typeof body1.ended_at === 'string'), 'envelope body matches rpa_event.v1')
+  const endedLine = (body1 || '').split('\n').find((line) => line.startsWith('- **Ended at:** ')) || ''
+  const encodedEnded = endedLine.slice('- **Ended at:** '.length)
+  const endedFence = (encodedEnded.match(/^`+/) || [])[0] || ''
+  const endedInner = endedFence && encodedEnded.endsWith(endedFence) ? encodedEnded.slice(endedFence.length, -endedFence.length) : ''
+  const longestBacktickRun = Math.max(0, ...(endedInner.match(/`+/g) || []).map((run) => run.length))
+  const safeEndedField = endedFence.length > longestBacktickRun && bodyField(body1, 'Ended at') === '2026-12-09T07:13:32.729Z`spoof ## CRLF injected ## CR injected ## LF injected'
+  const quotedSummary = body1 && body1.includes('> opened example.com\n> **Title:** Example Domain\n> Second line')
+  ok(!!(body1 && bodyKind(body1) === 'done' && bodyField(body1, 'Run ID') === runId1 && bodyField(body1, 'Event format') === 'rpa_event.v2' && safeEndedField && body1.startsWith('## Ui.Vision run:') && body1.split('\n').filter((line) => line.startsWith('## ')).length === 1 && quotedSummary), 'Markdown body normalizes bare CR/CRLF/LF and safely fences backtick metadata')
   ok(!!(env1 && env1.kind === 'push' && /^rpa_bridge_[0-9a-f]{8}$/.test(env1.from_session_id) && env1.to_session_id === TARGET && env1.in_reply_to === null && env1.attempts === 0 && env1.state === 'pending'), 'envelope PeerMessage fields: push / pseudo-session from / pending / attempts 0')
 
   // --- CASE 2: event arriving BEFORE the accept reply is buffered, then flushed ---
@@ -161,7 +182,25 @@ const main = async () => {
   const c2 = parseToolResult(await c2p)
   ok(!!(c2.parsed && c2.parsed.accepted === true && c2.parsed.run_started === true), 'accept reply after the early event still succeeds')
   const body2 = await waitFor(() => bodyOf(tmp, runId2), 12000)
-  ok(!!(body2 && body2.kind === 'error' && body2.summary === 'early failure'), 'buffered pre-accept event flushed to the mailbox after accept')
+  ok(!!(bodyKind(body2) === 'error' && body2.includes('> early failure')), 'buffered pre-accept event flushed to the mailbox after accept')
+
+  // --- CASE 2B: stopped terminal body remains Markdown ---
+  const stoppedRequest = rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'send_chat', arguments: { message: 'stopped markdown format', callback_mailbox: TARGET } })
+  const stoppedCall = await waitFor(() => msgs1.filter((m) => m.type === 'tool_call').length >= 3 ? msgs1.filter((m) => m.type === 'tool_call')[2] : null, 6000)
+  ws1.send(JSON.stringify({ type: 'tool_result', id: stoppedCall.id, text: JSON.stringify({ accepted: true, run_started: true }) }))
+  await stoppedRequest
+  ws1.send(JSON.stringify({ type: 'event', run_id: stoppedCall.id, kind: 'stopped', summary: 'stopped by user', ended_at: new Date().toISOString(), seq: 1 }))
+  const stoppedBody = await waitFor(() => bodyOf(tmp, stoppedCall.id), 12000)
+  ok(!!(bodyKind(stoppedBody) === 'stopped' && bodyField(stoppedBody, 'Run ID') === stoppedCall.id), 'stopped event body uses the Markdown v2 contract')
+
+  // --- CASE 2C: save_failed is represented in readable Markdown ---
+  const failedSaveRequest = rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'send_chat', arguments: { message: 'save-failure markdown format', callback_mailbox: TARGET } })
+  const failedSaveCall = await waitFor(() => msgs1.filter((m) => m.type === 'tool_call').length >= 4 ? msgs1.filter((m) => m.type === 'tool_call')[3] : null, 6000)
+  ws1.send(JSON.stringify({ type: 'tool_result', id: failedSaveCall.id, text: JSON.stringify({ accepted: true, run_started: true }) }))
+  await failedSaveRequest
+  ws1.send(JSON.stringify({ type: 'event', run_id: failedSaveCall.id, kind: 'done', summary: 'transcript write failed', save_failed: true, ended_at: new Date().toISOString(), seq: 1 }))
+  const failedSaveBody = await waitFor(() => bodyOf(tmp, failedSaveCall.id), 12000)
+  ok(!!(bodyKind(failedSaveBody) === 'done' && bodyField(failedSaveBody, 'Transcript save') === 'failed'), 'save_failed:true appears as a readable Markdown field')
 
   // --- CASE 3: spoof drop — a non-owner socket cannot inject events ---
   const betaMsgs = []
@@ -204,7 +243,7 @@ const main = async () => {
     if (!(reply.parsed && reply.parsed.run_started === true)) failed++
   }
   const burstDelivered = await waitFor(() => burstRunIds.every(id => !!readEnvelope(tmp, id)) ? true : null, 15000)
-  ok(!!burstDelivered && burstRunIds.every(id => bodyOf(tmp, id) && bodyOf(tmp, id).kind === 'done'), '10 terminal events in a burst are all written (terminal queue never drops)')
+  ok(!!burstDelivered && burstRunIds.every(id => bodyKind(bodyOf(tmp, id)) === 'done'), '10 terminal events in a burst are all written (terminal queue never drops)')
 
   // --- CASE 7: flap + resume_proof revival (same instance reconnects inside grace) ---
   const callsBefore6 = alphaMsgs.filter((m) => m.type === 'tool_call').length
@@ -223,7 +262,7 @@ const main = async () => {
   await sleep(700)
   wsRe.send(JSON.stringify({ type: 'event', run_id: runId6, kind: 'done', summary: 'survived the flap', ended_at: new Date().toISOString(), seq: 1 }))
   const body6 = await waitFor(() => bodyOf(tmp, runId6), 12000)
-  ok(!!(body6 && body6.kind === 'done' && body6.summary === 'survived the flap'), 'resume_proof revives the run; terminal delivered after the flap')
+  ok(!!(bodyKind(body6) === 'done' && body6.includes('> survived the flap')), 'resume_proof revives the run; terminal delivered after the flap')
   wsBeta.close()
 
   // --- CASE 8: interrupted synthesized after grace with no reconnect ---
@@ -242,11 +281,11 @@ const main = async () => {
   ok(!readEnvelope(tmp, runId7), 'resume_proof cannot claim a run from a socket with a different hello instance_id')
   wsRe.close()
   const body7 = await waitFor(() => bodyOf(tmp, runId7), 24000)
-  ok(!!(body7 && body7.kind === 'interrupted' && body7.outcome === 'unknown'), 'interrupted (outcome unknown) synthesized after the 15s grace')
+  ok(!!(bodyKind(body7) === 'interrupted' && bodyField(body7, 'Outcome') === 'unknown'), 'interrupted (outcome unknown) synthesized after the 15s grace')
 
   // --- CASE 9: dropped records never become envelopes ---
   await sleep(2000)
-  const stray = allEnvelopeIds(tmp).filter((id) => id === droppedRunId || (bodyOf(tmp, id) || {}).kind === 'interrupted' && id !== runId7)
+  const stray = allEnvelopeIds(tmp).filter((id) => id === droppedRunId || bodyKind(bodyOf(tmp, id)) === 'interrupted' && id !== runId7)
   ok(stray.length === 0, `no stray/interrupted envelopes from dropped records (${droppedRunId || '?'})`)
 
   wsSpoof.close()

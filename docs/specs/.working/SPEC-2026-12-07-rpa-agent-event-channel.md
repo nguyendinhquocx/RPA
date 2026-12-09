@@ -1,8 +1,9 @@
-# Spec: Event channel 2 chiều RPA ↔ agent Pi/Li — send_chat callback + worker-pull — rev3.1
+# Spec: Event channel 2 chiều RPA ↔ agent Pi/Li — send_chat callback + worker-pull — rev3.2
 
 > rev1: tổng hợp 3 scout reports (mailbox-route-GLM, pi-harness-LUNA, rpa-code-TERRA — 2026-12-07) + thảo luận owner.
 > rev2: merge re-review 2 lens (15 findings). rev3: merge verify vòng 2 (rev2-verify-terra — 9/15 FIXED-OK, 6 điểm nhất quán): (A2/M5) bỏ mâu thuẫn "mất do queue overflow" — terminal queue không drop; quy định outcome khi ghi mailbox thất bại; (A3/A5) chốt reconnect handoff protocol `resume_proof` + atomic ownerSocketId transfer; (A8) ownership 3 scripts mcp/dev/ = parent; (M1) predicate cleanup thống nhất 1 chỗ; (M2) lineage worker-pull trỏ parent `inq_`, consume order thống nhất validate→checkpoint→forward, allowlist = routing filter không phải authentication; (M3) chốt pseudo-profile session_path + lifecycle heartbeat.
-> Current revision: rev3.1 (the implementation and UAT contract).
+> rev3.2: terminal peer-mailbox body is Markdown `rpa_event.v2` instead of serialized JSON; immediate MCP `send_chat` response stays JSON. Run identity and terminal fields remain visible as Markdown labels.
+> Current revision: rev3.2 (the implementation and UAT contract).
 
 ## Context Snapshot
 
@@ -110,7 +111,7 @@ Fallback pattern (docs): dispatch → chờ callback ≤10 phút → nếu chưa
 
 - Root: cùng root với Pi — `process.env.PI_PEER_SESSIONS_ROOT?.trim() || join(homedir(), '.pi', 'agent', 'peer-sessions')`; config lệch root → bridge log warning, không tự tạo root khác.
 - `message_id`: bridge sinh, prefix `evt_` (outbound terminal) / `inq_` (worker-pull outbound), charset `[a-zA-Z0-9_.-]` ≤120 — **reject id ngoài chuẩn, không sanitize im lặng**.
-- Envelope terminal (kind `push`): full `PeerMessage` fields — `schema_version:1, message_id, kind:'push', from_session_id:<pseudo-session>, to_session_id:<mailboxSession>, thread_id: thr_evt_<runId>, in_reply_to:null, hop_count:0, body: JSON.stringify({kind, run_id, summary, save_failed?, ended_at, schema:'rpa_event.v1'}), context_refs:[], created_at/updated_at/expires_at (≤30m), state: theo target profile auto_receive ('pending'|'manual'), attempts:0, last_error:null, send_attempted_at:null, manual_read_at:null`. KHÔNG ghi `authority`, KHÔNG `sender_context` privileged (fix L4).
+- Envelope terminal (kind `push`): full `PeerMessage` fields — `schema_version:1, message_id, kind:'push', from_session_id:<pseudo-session>, to_session_id:<mailboxSession>, thread_id: thr_evt_<runId>, in_reply_to:null, hop_count:0, body: Markdown `rpa_event.v2` with labeled kind/run_id/ended_at, optional `Transcript save: failed`/outcome labels and a blockquoted summary; KHÔNG bọc body trong JSON, context_refs:[], created_at/updated_at/expires_at (≤30m), state: theo target profile auto_receive ('pending'|'manual'), attempts:0, last_error:null, send_attempted_at:null, manual_read_at:null`. Outer PeerMessage v1 fields do not change. KHÔNG ghi `authority`, KHÔNG `sender_context` privileged (fix L4).
 - Atomic: temp cùng dir → rename từng file; thứ tự message TRƯỚC marker (thiếu marker → repair tự hồi phục); crash giữa 2 file → repair cover; rename fail → **retry mỗi poll cycle** (không bỏ sau 1 lần — nhất quán với terminal-không-drop), log mỗi lần fail.
 - **Cleanup — predicate THỐNG NHẤT (1 chỗ duy nhất)** (fix M1): chỉ xóa khi ĐỒNG THỜI: (1) `message_id` prefix ∈ {`evt_`, `inq_`}, (2) `from_session_id === pseudo-session id`, (3) `to_session_id` ∈ **bridge-owned targets** — set các session id bridge TỪNG GHI (tracked trong mcp/ state dir; gồm cả callback targets ngoài worker-pull config), (4) qua `expires_at + 10 phút grace` (reply cần parent sống). Dọn cả message dir + marker; KHÔNG quét/xóa record peer khác; chạy trong poll cycle; restart-safe (idempotent theo message_id); xóa fail giữa các file → log + retry poll kế (an toàn — reader repair/filter cover).
 - **Inbound consume** (fix L2/M2): poll pseudo-session inbox 5s → mỗi message, thứ tự BẮT BUỘC **validate → durable checkpoint (consume mark) → forward**. Validate lineage: `kind === 'reply'`, `target === pseudo-session`, `in_reply_to` trỏ parent `inq_` còn hiệu lực chưa consumed (pull thread; reply trỏ `evt_` KHÔNG hỗ trợ — terminal thread read-only), `thread_id` khớp parent, `from_session_id` ∈ allowlist thread — **allowlist là ROUTING FILTER, KHÔNG xác thực sender** (process cùng user có thể forged — mọi tin sau validate vẫn unverified). Fail bất kỳ → checkpoint consume-skip + log, KHÔNG forward. Pass → checkpoint `inq_state.json` (mcp/ state dir) TRƯỚC forward — **crash sau checkpoint trước forward = mất tin, chấp nhận (at-most-once, docs ghi)** → forward WS; WS send fail → không rollback, log.
@@ -190,7 +191,8 @@ sequenceDiagram
 ### Task 1: Bridge — run record state machine + event branch + mailbox writer
 - Acceptance:
   - Record state machine `pending_accept → active → terminal_queued → delivered | expired | rejected` như section Mailbox protocol/Delivery contract; event từ socket ≠ ownerSocketId → drop + log; sau resume_proof hợp lệ (cùng instance_id + runIds active) → ATOMIC chuyển ownerSocketId sang socket mới, reset interrupted timer; event trước accepted → buffer, flush sau `active`; TTL 1h → `expired` + log outcome-unknown; ghi mailbox fail → giữ state `terminal_queued`, retry mỗi poll cycle, log ERROR (không drop).
-  - Response contract `{accepted, run_started, run_id?, reason?}`; debug/no-run branch → `run_started:false` + xóa provisional record/buffer.
+  - Response contract `{accepted, run_started, run_id?, reason?}` remains JSON; debug/no-run branch → `run_started:false` + xóa provisional record/buffer.
+  - Terminal mailbox body is readable Markdown `rpa_event.v2`, not JSON. It labels kind, run id, event format and end time, includes save-failure/outcome when present, then renders the summary as a blockquote marked unverified.
   - Capability `send_chat.callback.v1` advertise qua hello; thiếu capability + có `callback_mailbox` → isError fail-closed trước dispatch (pattern `send_chat.image_data.v1` `bridge.js:1367-1396`).
   - Mailbox writer `mcp/peer_mailbox_writer.js` đúng section Mailbox protocol (root override, safeId reject, full fields, state theo auto_receive, atomic order, cleanup grace, namespace `evt_`/`inq_`).
   - Queues partition: terminal không drop, inbound drop oldest >20, inbound rate 6/phút/target.
@@ -280,7 +282,7 @@ sequenceDiagram
 
 | Hành động | Kết quả kỳ vọng |
 |---|---|
-| (Session Li) send_chat kèm callback_mailbox, không poll | Nhận turn "RPA run done: <tóm tắt>" tự động |
+| (Session Li) send_chat kèm callback_mailbox, không poll | Nhận callback body Markdown `rpa_event.v2`, có kind/run id/end time/summary; không phải JSON wrapper |
 | Bấm Stop giữa run dispatch | Li nhận `stopped`, không `done` |
 | Đóng panel giữa live run | Li nhận `interrupted` (unknown) sau ~15s |
 | Flap socket panel (reconnect NHANH, KHÔNG reload panel) | Không nhận `interrupted` ảo; terminal thật vẫn về |
@@ -291,7 +293,7 @@ sequenceDiagram
 ## Completion Gates
 
 - [ ] Gate kỹ thuật: T5 harness + unit matrix PASS + gates tĩnh PASS + `/verify` tổng
-- [ ] Gate review: re-review rev2 (2 lens) APPROVED sau ≤1 vòng fix
+- [ ] Gate review: fresh read-only review of the rev3.2 Markdown terminal-body contract APPROVED
 - [ ] UAT owner: User Test chạy tay PASS
 - [ ] Docs verification: session Pi mới (context rỗng) dispatch demo được không hỏi lại
 - [ ] Archive: `spec-archive` sau mọi gate PASS

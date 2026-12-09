@@ -207,7 +207,7 @@ const main = async () => {
   const mailbox = require(path.join(REPO, 'mcp', 'peer_mailbox_writer.js'))
   process.env.PI_PEER_SESSIONS_ROOT = tmp.peerRoot
   const evtId = `evt_${Date.now()}_x`
-  mailbox.writeEnvelope({ messageId: evtId, kind: 'push', fromSessionId: pseudoId, toSessionId: TARGET, threadId: `thr_${evtId}`, body: JSON.stringify({ kind: 'done', run_id: evtId, summary: '', ended_at: new Date().toISOString(), schema: 'rpa_event.v1' }) })
+  mailbox.writeEnvelope({ messageId: evtId, kind: 'push', fromSessionId: pseudoId, toSessionId: TARGET, threadId: `thr_${evtId}`, body: `## Ui.Vision run: \`done\`\n\n- **Run ID:** \`${evtId}\`\n- **Event format:** \`rpa_event.v2\`\n- **Ended at:** \`${new Date().toISOString()}\`\n\n### Summary (unverified)\n\n> (no summary provided)` })
   const evtReply = store.createPeerReply({ from: { session_id: TARGET }, inReplyTo: evtId, body: 'reply to a terminal event' })
   ok(!!evtReply, 'reply-to-evt_ envelope written to the store')
   const beforeEvt = panelMsgs.filter((m) => m.type === 'inbound_message').length
