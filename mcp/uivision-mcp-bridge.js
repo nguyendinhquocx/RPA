@@ -1009,6 +1009,7 @@ const onConnection = (ws, req) => {
         }
         connections.push(conn)
         activeConn = conn
+        rebindInboundRoutes(conn)
         // the label rides back in hello_ok so the extension can show the
         // user which connection THIS browser is (Settings > AI)
         // pid: lets the extension tell "reconnected to the same bridge" from
@@ -1267,7 +1268,19 @@ const STATE_DIR = (process.env.UIVISION_MCP_STATE_DIR || '').trim() || path.join
 const BRIDGE_SESSION_DIR = path.join(STATE_DIR, 'bridge-session')
 const readStateJson = (name, fallback) => { try { return JSON.parse(fs.readFileSync(path.join(STATE_DIR, name), 'utf8')) } catch (e) { return fallback } }
 const writeStateJson = (name, value) => {
-  try { fs.mkdirSync(STATE_DIR, { recursive: true }); fs.writeFileSync(path.join(STATE_DIR, name), JSON.stringify(value, null, 2) + '\n', 'utf8') } catch (e) { log(`event channel: state write failed (${name}): ${e.message}`) }
+  let temp = ''
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true })
+    const target = path.join(STATE_DIR, name)
+    temp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    fs.writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', 'utf8')
+    fs.renameSync(temp, target)
+    return true
+  } catch (e) {
+    if (temp) { try { fs.unlinkSync(temp) } catch (e2) { /* best effort */ } }
+    log(`event channel: state write failed (${name}): ${e.message}`)
+    return false
+  }
 }
 
 // Stable pseudo-session id (reply resolution only) + the set of mailbox
@@ -1281,6 +1294,39 @@ let PSEUDO_SESSION_ID = (() => {
 })()
 let ownedTargets = readStateJson('owned_targets.json', null)
 if (!ownedTargets || typeof ownedTargets.targets !== 'object' || !ownedTargets.targets) ownedTargets = { targets: {} }
+// Worker-pull replies return only to the extension instance that originated
+// the inq_ request. Persist the instance binding across a bridge restart; the
+// live socket is rebound on hello when the same panel lifetime reconnects.
+let inboundRouteState = readStateJson('inbound_routes.json', null)
+if (!inboundRouteState || typeof inboundRouteState.routes !== 'object' || !inboundRouteState.routes) inboundRouteState = { routes: {} }
+for (const [messageId, route] of Object.entries(inboundRouteState.routes)) {
+  if (!messageId.startsWith('inq_') || !route || typeof route.instance_id !== 'string' || !Number.isFinite(Date.parse(route.expires_at))) delete inboundRouteState.routes[messageId]
+}
+const inboundRouteSockets = new Map()
+const persistInboundRoutes = () => writeStateJson('inbound_routes.json', inboundRouteState)
+const setInboundRoute = (messageId, conn) => {
+  const previous = inboundRouteState.routes[messageId]
+  inboundRouteState.routes[messageId] = { instance_id: conn.instanceId, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + mailbox.MESSAGE_TTL_MINUTES * 60000).toISOString() }
+  if (!persistInboundRoutes()) {
+    if (previous) inboundRouteState.routes[messageId] = previous
+    else delete inboundRouteState.routes[messageId]
+    return false
+  }
+  inboundRouteSockets.set(messageId, conn)
+  return true
+}
+const rebindInboundRoutes = (conn) => {
+  if (!conn.instanceId) return
+  for (const [messageId, route] of Object.entries(inboundRouteState.routes)) {
+    if (route && route.instance_id === conn.instanceId && Date.parse(route.expires_at) > Date.now()) inboundRouteSockets.set(messageId, conn)
+  }
+}
+const removeInboundRoute = (messageId) => {
+  const previous = inboundRouteState.routes[messageId]
+  inboundRouteSockets.delete(messageId)
+  delete inboundRouteState.routes[messageId]
+  if (!persistInboundRoutes() && previous) inboundRouteState.routes[messageId] = previous
+}
 const trackOwnedTarget = (sessionId) => {
   if (ownedTargets.targets[sessionId]) return
   ownedTargets.targets[sessionId] = { added_at: new Date().toISOString() }
@@ -1302,6 +1348,16 @@ const checkpointInbound = (messageId, status, reason) => {
     for (const id of ids.slice(0, ids.length - 2000)) delete inqState.consumed[id]
   }
   inqStateDirty = true
+}
+const persistInboundCheckpoint = (messageId, status, reason) => {
+  const oldEntry = inqState.consumed[messageId]
+  const wasDirty = inqStateDirty
+  checkpointInbound(messageId, status, reason)
+  if (writeStateJson('inq_state.json', inqState)) { inqStateDirty = false; return true }
+  if (oldEntry) inqState.consumed[messageId] = oldEntry
+  else delete inqState.consumed[messageId]
+  inqStateDirty = wasDirty
+  return false
 }
 
 // Run records: {runId, instanceId, ownerConn, mailboxSession, state, createdAt,
@@ -1371,7 +1427,10 @@ const handleResumeProof = (ws, msg) => {
   const instanceId = typeof msg.instance_id === 'string' ? msg.instance_id.slice(0, 200) : ''
   const claimed = Array.isArray(msg.active_run_ids) ? msg.active_run_ids.filter((x) => typeof x === 'string') : []
   const conn = connections.find((c) => c.ws === ws)
-  if (!conn || !instanceId || !claimed.length) { log(`event channel: unusable resume_proof (${instanceId ? '' : 'no instance_id '}${claimed.length ? '' : 'empty run list'}) — ignored`); return }
+  if (!conn || !instanceId || conn.instanceId !== instanceId || !claimed.length) {
+    log(`event channel: unusable resume_proof (${!instanceId ? 'no instance_id' : conn && conn.instanceId !== instanceId ? 'instance does not match this socket hello' : 'empty run list'}) — ignored`)
+    return
+  }
   let moved = 0
   for (const runId of claimed) {
     const rec = runRecords.get(runId)
@@ -1398,6 +1457,8 @@ const handleSendToSession = (ws, msg) => {
   const picked = mailbox.pickPullTarget(targets.list, typeof msg.target === 'string' ? msg.target.trim() : '')
   if (picked.error) return reply({ delivered: false, error: picked.error })
   const sessionId = picked.target
+  const sourceConn = connections.find((c) => c.ws === ws)
+  if (!sourceConn || !sourceConn.instanceId) return reply({ delivered: false, error: 'the sending panel has no stable instance_id; reconnect the extension and retry' })
   const now = Date.now()
   const stamps = (inboundRate.get(sessionId) || []).filter((t) => now - t < 60000)
   if (stamps.length >= INBOUND_RATE_PER_MIN) return reply({ delivered: false, error: 'rate limit: 6 messages/minute/target — retry shortly' })
@@ -1405,11 +1466,15 @@ const handleSendToSession = (ws, msg) => {
   inboundRate.set(sessionId, stamps)
   const messageId = makeInqId()
   try {
+    // Persist the source panel route before exposing the inq_ envelope; without
+    // it, a reply could be delivered to a different active browser connection.
+    if (!setInboundRoute(messageId, sourceConn)) throw new Error('could not persist source-panel route')
     mailbox.writeEnvelope({ messageId, kind: 'message', fromSessionId: PSEUDO_SESSION_ID, toSessionId: sessionId, threadId: `thr_${messageId}`, body: JSON.stringify({ schema: 'rpa_send.v1', text, sent_at: new Date().toISOString() }) })
     trackOwnedTarget(sessionId)
     log(`event channel: pull message ${messageId} delivered to ${sessionId} (${bytes}B)`)
     reply({ delivered: true, thread_hint: `thr_${messageId}`, message_id: messageId })
   } catch (e) {
+    removeInboundRoute(messageId)
     reply({ delivered: false, error: `mailbox write failed: ${e.message}` })
   }
 }
@@ -1423,8 +1488,12 @@ const inboundQueue = []
 const inboundRate = new Map()
 const forwardInbound = (message) => {
   const frame = { type: 'inbound_message', message_id: message.message_id, from_session_id: message.from_session_id, thread_id: message.thread_id, in_reply_to: message.in_reply_to, body: String(message.body || ''), created_at: message.created_at }
-  const conn = activeConn && activeConn.ws.readyState === WebSocket.OPEN ? activeConn : connections.find((c) => c.ws.readyState === WebSocket.OPEN)
-  if (!conn) return false
+  const route = inboundRouteState.routes[message.in_reply_to]
+  if (!route || Date.parse(route.expires_at) <= Date.now()) return false
+  const conn = inboundRouteSockets.get(message.in_reply_to)
+  // Never fall back to activeConn: another browser may be active now. A route
+  // is rebound only by a hello with the same panel-lifetime instance_id.
+  if (!conn || conn.instanceId !== route.instance_id || conn.ws.readyState !== WebSocket.OPEN) return false
   try { conn.ws.send(JSON.stringify(frame)); return true } catch (e) { return false }
 }
 const pollInbound = () => {
@@ -1432,10 +1501,29 @@ const pollInbound = () => {
     const messageId = name.replace(/\.json$/, '')
     if (inqState.consumed[messageId]) continue
     const message = mailbox.readMessage(messageId)
-    if (!message) { checkpointInbound(messageId, 'consumed_skip', 'envelope file missing'); continue }
+    if (!message) {
+      if (!persistInboundCheckpoint(messageId, 'consumed_skip', 'envelope file missing')) log(`event channel: could not persist inbound skip checkpoint ${messageId} — retry next poll`)
+      continue
+    }
     const why = mailbox.validateInboundReply(message, { pseudoId: PSEUDO_SESSION_ID, isOwnedTarget })
-    if (why) { checkpointInbound(messageId, 'consumed_skip', why); log(`event channel: inbound ${messageId} skipped — ${why}`); continue }
-    checkpointInbound(messageId, 'consumed', '')
+    if (why) {
+      if (persistInboundCheckpoint(messageId, 'consumed_skip', why)) log(`event channel: inbound ${messageId} skipped — ${why}`)
+      else log(`event channel: could not persist inbound skip checkpoint ${messageId} — retry next poll`)
+      continue
+    }
+    const route = inboundRouteState.routes[message.in_reply_to]
+    if (!route || Date.parse(route.expires_at) <= Date.now()) {
+      const reason = 'origin panel route missing or expired; refusing to send reply to a different browser'
+      if (persistInboundCheckpoint(messageId, 'consumed_skip', reason)) log(`event channel: inbound ${messageId} skipped — ${reason}`)
+      else log(`event channel: could not persist inbound skip checkpoint ${messageId} — retry next poll`)
+      continue
+    }
+    // Durable atomic checkpoint BEFORE websocket forward: a bridge crash can
+    // lose the reply (documented at-most-once), but can never forward it twice.
+    if (!persistInboundCheckpoint(messageId, 'consumed', '')) {
+      log(`event channel: could not persist inbound checkpoint ${messageId} — not forwarding; retry next poll`)
+      continue
+    }
     if (!forwardInbound(message)) {
       inboundQueue.push({ message_id: messageId })
       if (inboundQueue.length > INBOUND_QUEUE_MAX) { const dropped = inboundQueue.shift(); log(`event channel: inbound queue full — dropped oldest ${dropped.message_id}`) }
@@ -1465,7 +1553,18 @@ const pollEventChannel = () => {
   pollInbound()
   const cleanup = mailbox.cleanupOwnRecords({ pseudoId: PSEUDO_SESSION_ID, isOwnedTarget, ownedTargetIds: Object.keys(ownedTargets.targets), now })
   if (cleanup.failed) log(`event channel: cleanup partial (removed ${cleanup.removed}, failed ${cleanup.failed}) — retried next cycle`)
-  if (inqStateDirty) { writeStateJson('inq_state.json', inqState); inqStateDirty = false }
+  if (inqStateDirty && writeStateJson('inq_state.json', inqState)) inqStateDirty = false
+  let routesChanged = false
+  for (const [messageId, route] of Object.entries(inboundRouteState.routes)) {
+    const expires = Date.parse(route.expires_at)
+    // Route records outlive the 30-minute parent envelope by the same 10-minute
+    // grace as mailbox cleanup, then may be removed without redirecting replies.
+    if (Number.isFinite(expires) && expires + 10 * 60 * 1000 > now) continue
+    delete inboundRouteState.routes[messageId]
+    inboundRouteSockets.delete(messageId)
+    routesChanged = true
+  }
+  if (routesChanged) persistInboundRoutes()
 }
 setInterval(pollEventChannel, POLL_MS).unref()
 
@@ -1618,7 +1717,8 @@ const textResult = (text, isError) => ({ content: [{ type: 'text', text }], isEr
 const bridgeStatusText = (who) => {
   const mine = who && who.pin && connections.includes(who.pin) ? who.pin : null
   const selectedConnection = mine || activeConn
-  const capabilityLine = `\nextension-capability: send_chat.image_data=${hasImageDataFeature(selectedConnection) ? 1 : 0}`
+  const capabilityLine = `\nextension-capability: send_chat.image_data=${hasImageDataFeature(selectedConnection) ? 1 : 0}` +
+    `\nextension-capability: send_chat.callback.v1=${hasCallbackFeature(selectedConnection) ? 1 : 0}`
   const wakeNote = wakeChannels.length
     ? `\nWake channels: ${wakeChannels.map((w) => `${w.family} (v${w.version || '?'}${shortId(w.origin) ? ', id ' + shortId(w.origin) : ''})`).join(', ')} — open_panel can reopen a disconnected browser's panel without user action.`
     : ''

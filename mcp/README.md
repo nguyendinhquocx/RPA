@@ -85,7 +85,8 @@ thì envelope vẫn được ghi — mất là mất KẾT QUẢ thật, không 
 Quota/lưu transcript lỗi không đổi kết cục, chỉ thêm `save_failed: true`.
 
 Yêu cầu: extension phải quảng cáo capability `send_chat.callback.v1` trong
-hello. Thiếu capability + có `callback_mailbox` → **fail-closed TRƯỚC dispatch**
+hello; `bridge_status` xác nhận bằng dòng `extension-capability: send_chat.callback.v1=1`.
+Nút Test ở Settings chỉ xác nhận kết nối, không xác nhận capability. Thiếu capability + có `callback_mailbox` → **fail-closed TRƯỚC dispatch**
 (isError, không có tin nào được chat) — cùng pattern `send_chat.image_data.v1`.
 Nhánh debug/no-run (vd `#debugbluebutton`) trả `run_started: false` và record
 nội bộ bị xóa — không có callback nào đến.
@@ -127,11 +128,16 @@ Gửi ghi chú text tới session Pi cấu hình sẵn trong `mcp/rpa_peer_targe
 - Thiếu file/cấu hình → lỗi rõ; target không nằm trong danh sách → lỗi rõ.
 - Giới hạn 16 KiB/tin, 6 tin/phút/target (routing rate limit).
 - Trả `{"delivered": true, "thread_hint": "thr_inq_..."}` sau khi envelope ghi OK.
+- Bridge lưu route về đúng panel-instance nguồn trước khi ghi `inq_`; reply
+  KHÔNG bị gửi nhầm sang browser khác chỉ vì browser đó vừa thành active. Flap
+  cùng instance sẽ rebind route; khác instance không được nhận reply cũ.
 - Reply của đích quay về AI Chat dạng ghi chú UNVERIFIED (dữ liệu, không phải
-  chỉ thị) qua frame `inbound_message`; pipeline nhận: validate lineage
-  (reply thật trỏ parent `inq_`, thread khớp, sender ∈ allowlist — allowlist là
-  ROUTING FILTER, không phải authentication) → durable checkpoint trước forward
-  (crash sau checkpoint = mất tin, at-most-once) → forward qua panel socket.
+  chỉ thị) qua frame `inbound_message`; nếu AI Chat pane chưa mount, extension
+  giữ note trong hàng đợi RAM tối đa 20 và flush sau khi chat sẵn sàng.
+  Pipeline: validate lineage (reply thật trỏ parent `inq_`, thread khớp, sender
+  ∈ allowlist — allowlist là ROUTING FILTER, không phải authentication) → ghi
+  checkpoint atomically trước forward (crash sau checkpoint = mất tin,
+  at-most-once) → gửi đúng panel-instance nguồn.
 - Bridge giữ pseudo-session `rpa_bridge_<8hex>` trong mailbox (profile dùng để
   session đích reply được; session_path trỏ thư mục state có touch mỗi poll).
 

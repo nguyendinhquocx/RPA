@@ -10,6 +10,7 @@ import { State } from '@/reducers/state'
 import './ai-chat.scss'
 import { ConversationAttachment, ConversationImage, ConversationItem, Sender } from './ai_conversation'
 import { registerChatForBridge, getChatEventSink } from './bridge_hook'
+import { CallbackRunTracker, type CallbackRunEntry, type CallbackTerminalKind } from './callback_run_tracker'
 import { ATTACH_ACCEPT, ATTACH_MAX_FILES, ATTACH_MAX_TOTAL_TEXT_BYTES, formatSize, ingestDataUrlImage, ingestFile } from './attachments'
 import { buildCanonical, enqueueStorageOp, isQuotaError, readStoredCanonical, writeStoredCanonical, type CanonicalConversation } from './chat_persist'
 import { type HistorySnapshot, type SettledEvent } from '@/services/ai/macro_agent/service'
@@ -190,6 +191,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // matching provider-history messages; quota trim uses it after hydrate.
   activeHistoryTurnId: number | null = null
   activeUiRunSeq: number | null = null
+  // Callback runId tracking is per mounted AiChat instance; every run gets
+  // its own record until terminal emit/save completion removes it.
+  trackedRuns = new CallbackRunTracker()
   turnRunSeq = new Map<number, number>()
   // Last history state that crossed the settled commit point. A live turn can
   // mutate service.messages before it settles, so saves must use this snapshot.
@@ -290,17 +294,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // inactive panes mounted once activated)
     registerChatForBridge({
       ready: this.readyPromise,
-      send: (p: string, attachments?: ConversationAttachment[]) => this.send(p, attachments),
+      send: (p: string, attachments?: ConversationAttachment[], callbackRunId?: string) => this.send(p, attachments, callbackRunId),
       newChat: this.newChat,
       transcript: () => this.state.conversation,
       running: () => this.state.processRunning,
       stop: this.stop,
-      beginTrackedRun: this.beginTrackedRun,
       deliverPeerNote: this.deliverPeerNote,
-      // instance flag, NOT React state: `chat.running()` reads batched state
-      // which has not flushed one microtask after send() resolves — the
-      // callback reply must see the sync truth (BLOCKER fix, review 2026-12-08)
-      isRunning: () => this.running
     })
   }
 
@@ -519,7 +518,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // is ACCEPTED (never wait for the model's reply — send_chat polls get_chat).
   // 'rejected:*' names the guard that refused, so the bridge can answer a
   // SPECIFIC error instead of a generic one.
-  send = async (prompt_?: string, attachmentsOverride?: ConversationAttachment[]): Promise<'accepted' | 'rejected:loading' | 'rejected:running' | 'rejected:empty' | 'rejected:pending' | 'rejected:consent' | 'rejected'> => {
+  send = async (prompt_?: string, attachmentsOverride?: ConversationAttachment[], callbackRunId?: string): Promise<'accepted' | 'accepted:no-run' | 'rejected:loading' | 'rejected:running' | 'rejected:empty' | 'rejected:pending' | 'rejected:consent' | 'rejected'> => {
     const prompt = (prompt_ != null ? prompt_ : this.state.aiPromptText)
     const atts = attachmentsOverride || this.state.attachments
     const text = typeof prompt === 'string' ? prompt : ''
@@ -537,7 +536,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // Reopen onboarding for review without resetting the saved provider or transcript.
     if (text.trim().toLowerCase() === '#debugbluebutton') {
       this.setState({ debugProviderChoice: true, aiPromptText: '' })
-      return 'accepted'
+      return callbackRunId ? 'accepted:no-run' : 'accepted'
     }
     if (this.state.debugProviderChoice) return 'rejected'
 
@@ -547,7 +546,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     if (text.trim().toLowerCase() === 'debugshowaiprobanner') {
       this.setState({ aiPromptText: '' })
       this.addConversation('Error', t('aiChat.debugLimit'), true)
-      return 'accepted'
+      return callbackRunId ? 'accepted:no-run' : 'accepted'
     }
 
     // consent gate: without an explicit choice the default provider would be
@@ -561,6 +560,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     const runSeq = ++this.runSeq
     this.activeUiRunSeq = runSeq
     this.activeHistoryTurnId = null
+    // Register before invoking service.run(): a synchronous preflight throw can
+    // settle before a bridge caller resumes after await this.send().
+    if (callbackRunId) this.beginTrackedRun(callbackRunId)
     this.addConversation('You', text, undefined, undefined, runSeq, readyAtts)
     this.textAttachmentBytes.clear()
     this.setState({
@@ -634,17 +636,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // dispatch — same synchronous task, so this.activeUiRunSeq is the run.
   beginTrackedRun = (runId: string) => {
     if (!this.running || this.activeUiRunSeq == null) return
-    this.trackedRuns.set(this.activeUiRunSeq, { runId, terminal: null, saveFailed: false, awaitSave: false })
+    this.trackedRuns.track(this.activeUiRunSeq, runId)
   }
 
   // ONE atomic transition per runSeq.
-  markTerminal = (runSeq: number | null, kind: 'done' | 'error' | 'stopped', opts?: { awaitSave?: boolean }) => {
+  markTerminal = (runSeq: number | null, kind: CallbackTerminalKind, opts?: { awaitSave?: boolean }) => {
     if (runSeq == null) return
-    const entry = this.trackedRuns.get(runSeq)
-    if (!entry || entry.terminal) return
-    entry.terminal = kind
-    entry.awaitSave = !!(opts && opts.awaitSave)
-    if (!entry.awaitSave) this.emitTrackedEntry(runSeq, entry)
+    const entry = this.trackedRuns.markTerminal(runSeq, kind, !!(opts && opts.awaitSave))
+    if (entry) this.emitTrackedEntry(runSeq, entry)
   }
 
   // The settle-save op reports through here (see commitSave's saveObserver):
@@ -652,16 +651,15 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // run's), then release a waiting done/error envelope.
   observeSave = (runSeq: number | undefined, ok: boolean) => {
     if (runSeq == null) return
-    const entry = this.trackedRuns.get(runSeq)
-    if (!entry) return
-    if (!ok && !entry.saveFailed) entry.saveFailed = true
-    if (entry.terminal && !entry.awaitSave) this.emitTrackedEntry(runSeq, entry)
+    const entry = this.trackedRuns.observeSave(runSeq, ok)
+    if (entry) this.emitTrackedEntry(runSeq, entry)
   }
 
-  emitTrackedEntry = (runSeq: number, entry: { runId: string; terminal: 'done' | 'error' | 'stopped'; saveFailed: boolean }) => {
-    this.trackedRuns.delete(runSeq)
+  emitTrackedEntry = (runSeq: number, entry: CallbackRunEntry) => {
+    if (!entry.terminal) return
+    const kind = entry.terminal
     try {
-      getChatEventSink()?.onRunTerminal({ runId: entry.runId, kind: entry.terminal, summary: this.captureRunSummary(runSeq), saveFailed: entry.saveFailed, endedAt: new Date().toISOString() })
+      getChatEventSink()?.onRunTerminal({ runId: entry.runId, kind, summary: this.captureRunSummary(runSeq), saveFailed: entry.saveFailed, endedAt: new Date().toISOString() })
     } catch (e) { /* never break the chat on sink errors */ }
   }
 
@@ -767,14 +765,18 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // and React commits the turn's LAST items (incl. the catch-path error item),
   // then save — unless the turn was abandoned (runSeq moved) in between.
   handleSettled = (ev: SettledEvent) => {
-    if (!this.mounted) return
+    const settledRunSeq = this.turnRunSeq.get(ev.turnId)
+    const observeSkippedSave = () => { if (settledRunSeq != null) this.observeSave(settledRunSeq, false) }
+    if (!this.mounted) { observeSkippedSave(); return }
     // The service snapshot is already committed at emit time. Publish it now
     // so a clearChat racing the React callback can save this exact boundary.
     this.committedSnapshot = ev.snapshot
     const genAtSettle = this.saveGeneration
-    const settledRunSeq = this.turnRunSeq.get(ev.turnId)
     setTimeout(() => {
-      if (!this.mounted || genAtSettle !== this.saveGeneration) return
+      // Reset/unmount can invalidate this macrotask before commitSave creates
+      // its observer. Resolve the tracked terminal explicitly or it waits for
+      // a callback that can no longer happen.
+      if (!this.mounted || genAtSettle !== this.saveGeneration) { observeSkippedSave(); return }
       // A later turn may already be running. Save this event's exact UI prefix,
       // excluding later in-flight transcript items instead of discarding the
       // earlier settled snapshot.
@@ -791,12 +793,19 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // (checked again inside the queued op — a reset enqueues after us).
   // In-flight turn items are EXCLUDED from the snapshot merge (B1a): a
   // message the model may not remember yet never survives a panel close.
-  // saveObserver fires AFTER the write settles (only when this op really
-  // ran — a reset-raced op is abandoned, its settle path is by design) so
-  // the callback terminal envelope carries the true save_failed flag.
+  // saveObserver fires exactly once: after the write settles, or with false if
+  // a reset/unmount supersedes the queued op. Callback delivery must never wait
+  // forever for persistence work that was intentionally skipped.
   commitSave = (snapshot: HistorySnapshot, gen: number, uiItemsOverride?: ConversationItem[], saveObserver?: (ok: boolean) => void) => {
-    if (!this.mounted) return
-    if (gen !== this.saveGeneration) return
+    let saveObserverCalled = false
+    const notifySave = (ok: boolean) => {
+      if (!saveObserver || saveObserverCalled) return
+      saveObserverCalled = true
+      saveObserver(ok)
+    }
+    // A stale/unmounted save must still release an awaiting callback. A later
+    // reset owns persistence; this run reports save_failed rather than hanging.
+    if (!this.mounted || gen !== this.saveGeneration) { notifySave(false); return }
     // uiItemsOverride: newChat/clearChat call this INSIDE a React event —
     // this.state.conversation is still the PRE-RESET array until the batch
     // flushes, so the reset passes its own empty list explicitly
@@ -807,9 +816,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         : this.state.conversation
     const canonical = buildCanonical(snapshot, items)
     enqueueStorageOp(async () => {
-      if (gen !== this.saveGeneration) return // reset raced us — the reset's own save follows
       let ok = false
       try {
+        if (gen !== this.saveGeneration) return // reset raced us — notify in finally, reset's save follows
         await writeStoredCanonical(canonical)
         ok = true
       } catch (e) {
@@ -820,9 +829,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
           message.error(t('aiChat.attachSaveFailed'))
         }
       } finally {
-        if (saveObserver) saveObserver(ok)
+        notifySave(ok)
       }
-    }).catch(() => { /* queue op already handled its own errors */ })
+    }).catch(() => { notifySave(false) })
   }
 
   // Quota fallback: level 1 — trim user-attached images one by one (oldest

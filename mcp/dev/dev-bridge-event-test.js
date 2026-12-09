@@ -131,6 +131,8 @@ const main = async () => {
   const msgs1 = []
   const ws1 = await connectExt(msgs1, { instanceId: 'inst-alpha' })
   ok(!!ws1, 'extension socket connected (capability advertised)')
+  const bridgeStatus = parseToolResult(await rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'bridge_status', arguments: {} }))
+  ok(bridgeStatus.text.includes('extension-capability: send_chat.callback.v1=1'), 'bridge_status exposes the exact callback capability line')
 
   // --- CASE 1: accept contract + terminal envelope schema ---
   const c1p = rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'send_chat', arguments: { message: 'open example.com', callback_mailbox: TARGET } })
@@ -188,9 +190,26 @@ const main = async () => {
   ok(!!(c5.parsed && c5.parsed.accepted === true && c5.parsed.run_started === false), 'debug/no-run answer: {accepted:true, run_started:false}')
   const droppedRunId = call5.id
 
-  // --- CASE 6: flap + resume_proof revival (same instance reconnects inside grace) ---
+  // --- CASE 6: terminal burst is never rate-dropped ---
+  const burstRunIds = []
+  for (let i = 0; i < 10; i++) {
+    const priorCalls = alphaMsgs.filter(m => m.type === 'tool_call').length
+    const request = rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'send_chat', arguments: { message: `burst-${i}`, callback_mailbox: TARGET } })
+    const toolCall = await waitFor(() => { const calls = alphaMsgs.filter(m => m.type === 'tool_call'); return calls.length > priorCalls ? calls[calls.length - 1] : null }, 6000)
+    if (!toolCall) throw new Error(`burst tool_call ${i} did not arrive`)
+    ws1b.send(JSON.stringify({ type: 'tool_result', id: toolCall.id, text: JSON.stringify({ accepted: true, run_started: true }) }))
+    const reply = parseToolResult(await request)
+    burstRunIds.push(toolCall.id)
+    ws1b.send(JSON.stringify({ type: 'event', run_id: toolCall.id, kind: 'done', summary: `burst-${i}`, ended_at: new Date().toISOString(), seq: 1 }))
+    if (!(reply.parsed && reply.parsed.run_started === true)) failed++
+  }
+  const burstDelivered = await waitFor(() => burstRunIds.every(id => !!readEnvelope(tmp, id)) ? true : null, 15000)
+  ok(!!burstDelivered && burstRunIds.every(id => bodyOf(tmp, id) && bodyOf(tmp, id).kind === 'done'), '10 terminal events in a burst are all written (terminal queue never drops)')
+
+  // --- CASE 7: flap + resume_proof revival (same instance reconnects inside grace) ---
+  const callsBefore6 = alphaMsgs.filter((m) => m.type === 'tool_call').length
   const c6p = rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'send_chat', arguments: { message: 'flap run', callback_mailbox: TARGET } })
-  await waitFor(() => alphaMsgs.filter((m) => m.type === 'tool_call').length >= 2 ? true : null, 6000)
+  await waitFor(() => alphaMsgs.filter((m) => m.type === 'tool_call').length > callsBefore6 ? true : null, 6000)
   const c6id = alphaMsgs.filter((m) => m.type === 'tool_call').slice(-1)[0].id
   ws1b.send(JSON.stringify({ type: 'tool_result', id: c6id, text: JSON.stringify({ accepted: true, run_started: true }) }))
   const c6 = parseToolResult(await c6p)
@@ -207,7 +226,7 @@ const main = async () => {
   ok(!!(body6 && body6.kind === 'done' && body6.summary === 'survived the flap'), 'resume_proof revives the run; terminal delivered after the flap')
   wsBeta.close()
 
-  // --- CASE 7: interrupted synthesized after grace with no reconnect ---
+  // --- CASE 8: interrupted synthesized after grace with no reconnect ---
   const c7p = rpc(child, pending, ++rpcSeq, 'tools/call', { name: 'send_chat', arguments: { message: 'doomed run', callback_mailbox: TARGET } })
   await waitFor(() => reMsgs.filter((m) => m.type === 'tool_call').length >= 1 ? true : null, 6000)
   const c7id = reMsgs.filter((m) => m.type === 'tool_call')[0].id
@@ -215,15 +234,22 @@ const main = async () => {
   const c7 = parseToolResult(await c7p)
   const runId7 = c7.parsed && c7.parsed.run_id
   ok(typeof runId7 === 'string' && runId7.startsWith('evt_'), 'doomed-run dispatch accepted before the socket dies')
+  const spoofMsgs = []
+  const wsSpoof = await connectExt(spoofMsgs, { instanceId: 'inst-impostor' })
+  wsSpoof.send(JSON.stringify({ type: 'resume_proof', instance_id: 'inst-alpha', active_run_ids: [runId7] }))
+  wsSpoof.send(JSON.stringify({ type: 'event', run_id: runId7, kind: 'done', summary: 'spoofed after proof', ended_at: new Date().toISOString(), seq: 2 }))
+  await sleep(1000)
+  ok(!readEnvelope(tmp, runId7), 'resume_proof cannot claim a run from a socket with a different hello instance_id')
   wsRe.close()
   const body7 = await waitFor(() => bodyOf(tmp, runId7), 24000)
   ok(!!(body7 && body7.kind === 'interrupted' && body7.outcome === 'unknown'), 'interrupted (outcome unknown) synthesized after the 15s grace')
 
-  // --- CASE 8: dropped records never become envelopes ---
+  // --- CASE 9: dropped records never become envelopes ---
   await sleep(2000)
   const stray = allEnvelopeIds(tmp).filter((id) => id === droppedRunId || (bodyOf(tmp, id) || {}).kind === 'interrupted' && id !== runId7)
   ok(stray.length === 0, `no stray/interrupted envelopes from dropped records (${droppedRunId || '?'})`)
 
+  wsSpoof.close()
   child.kill()
   await sleep(300)
   fs.rmSync(tmp.root, { recursive: true, force: true })

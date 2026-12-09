@@ -83,9 +83,20 @@ const readTargetProfile = (sessionId) => {
   } catch (e) { return null }
 }
 
-// Bounded directory scans (the reader caps its own scans at 2000 too).
+// Bounded rotating scan. Sorting + a cursor means a mailbox with >2000 dirs
+// advances across poll cycles instead of rescanning an arbitrary tail forever.
+const MESSAGE_SCAN_LIMIT = 2000
+let messageScanCursor = ''
 const listMessageDirNames = () => {
-  try { return fs.readdirSync(path.join(peerRoot(), 'messages')).slice(-2000) } catch (e) { return [] }
+  try {
+    const names = fs.readdirSync(path.join(peerRoot(), 'messages')).sort()
+    if (names.length <= MESSAGE_SCAN_LIMIT) { messageScanCursor = ''; return names }
+    let start = messageScanCursor ? names.findIndex((name) => name > messageScanCursor) : 0
+    if (start < 0) start = 0
+    const batch = names.slice(start, start + MESSAGE_SCAN_LIMIT)
+    messageScanCursor = start + batch.length >= names.length ? '' : batch[batch.length - 1]
+    return batch
+  } catch (e) { return [] }
 }
 const listInboxMarkerNames = (sessionId) => {
   try { return fs.readdirSync(messageInboxDir(sessionId)).filter((f) => f.endsWith('.json')) } catch (e) { return [] }
@@ -246,6 +257,7 @@ const cleanupOwnRecords = ({ pseudoId, isOwnedTarget, ownedTargetIds, now }) => 
     const message = readMessage(dirName)
     if (!message) continue
     const id = String(message.message_id || '')
+    if (id !== dirName) continue
     if (!id.startsWith('evt_') && !id.startsWith('inq_')) continue
     if (message.from_session_id !== pseudoId) continue
     if (!isOwnedTarget(message.to_session_id)) continue
@@ -255,15 +267,20 @@ const cleanupOwnRecords = ({ pseudoId, isOwnedTarget, ownedTargetIds, now }) => 
     if (r.marker && r.message) removed++
     else failed++
   }
-  // convergence pass over EVERY owned target (not just ones seen this cycle):
-  // a marker whose envelope dir is ALREADY gone is an orphan (failed-marker
-  // deletion from a previous cycle) — shed it, retry on failure (next cycle
-  // re-detects it the same way)
+  // Convergence pass uses the SAME ownership/namespace/expiry predicate for
+  // orphan markers. A marker alone is not authority to delete: it must name an
+  // evt_/inq_ record from this pseudo-session, addressed to this owned target,
+  // and past expiry + grace. Corrupt/foreign/live markers are left untouched.
   for (const target of (Array.isArray(ownedTargetIds) ? ownedTargetIds : []).filter((t) => isOwnedTarget(t))) {
     for (const name of listInboxMarkerNames(target)) {
       const mid = name.replace(/\.json$/, '')
+      if (!mid.startsWith('evt_') && !mid.startsWith('inq_')) continue
       if (readMessage(mid)) continue
-      try { fs.unlinkSync(path.join(messageInboxDir(target), name)) } catch (e) { if (e.code !== 'ENOENT') failed++ }
+      const marker = readMarker(target, mid)
+      if (!marker || marker.message_id !== mid || marker.from_session_id !== pseudoId || marker.to_session_id !== target) continue
+      const exp = Date.parse(marker.expires_at)
+      if (!Number.isFinite(exp) || exp + CLEANUP_GRACE_MS > at) continue
+      try { fs.unlinkSync(path.join(messageInboxDir(target), name)); removed++ } catch (e) { if (e.code !== 'ENOENT') failed++ }
     }
   }
   return { removed, failed }

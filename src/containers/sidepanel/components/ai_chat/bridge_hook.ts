@@ -22,6 +22,34 @@ export interface ChatEventSink {
 
 let handle: BridgeChatHandle | null = null
 let eventSink: ChatEventSink | null = null
+const MAX_PENDING_PEER_NOTES = 20
+const pendingPeerNotes: Array<Parameters<NonNullable<BridgeChatHandle['deliverPeerNote']>>[0]> = []
+let flushingPeerNotes = false
+
+const flushPendingPeerNotes = async (): Promise<void> => {
+  const target = handle
+  if (!target || !target.deliverPeerNote || flushingPeerNotes || !pendingPeerNotes.length) return
+  flushingPeerNotes = true
+  try {
+    await target.ready
+    while (handle === target && pendingPeerNotes.length) {
+      const note = pendingPeerNotes.shift()!
+      target.deliverPeerNote(note)
+    }
+  } catch (e) {
+    // Keep queued notes for the next registration/hydration attempt.
+  } finally {
+    flushingPeerNotes = false
+  }
+}
+
+export const queuePeerNoteUntilChatReady = (note: Parameters<NonNullable<BridgeChatHandle['deliverPeerNote']>>[0]): { queued: boolean; droppedOldest: boolean } => {
+  let droppedOldest = false
+  if (pendingPeerNotes.length >= MAX_PENDING_PEER_NOTES) { pendingPeerNotes.shift(); droppedOldest = true }
+  pendingPeerNotes.push(note)
+  void flushPendingPeerNotes()
+  return { queued: true, droppedOldest }
+}
 
 // Self-test hook: lets the MCP bridge drive the REAL in-panel chat — same
 // model, same tools, same prompts a user gets — so an agent regression can be
@@ -43,20 +71,15 @@ let eventSink: ChatEventSink | null = null
 export interface BridgeChatHandle {
   // resolves when hydration settled — await before any send/new_chat
   ready: Promise<void>
-  send: (prompt: string, attachments?: ConversationAttachment[]) => Promise<'accepted' | 'rejected:loading' | 'rejected:running' | 'rejected:empty' | 'rejected:pending' | 'rejected:consent' | 'rejected'>
+  send: (prompt: string, attachments?: ConversationAttachment[], callbackRunId?: string) => Promise<'accepted' | 'accepted:no-run' | 'rejected:loading' | 'rejected:running' | 'rejected:empty' | 'rejected:pending' | 'rejected:consent' | 'rejected'>
   newChat: () => Promise<void>
   transcript: () => ConversationItem[]
   running: () => boolean
   // the panel's MCP emergency stop halts a chat run the agent started too
   stop: () => void
-  // SPEC-2026-12-07 callback dispatch: the bridge client tags the just-accepted
-  // run with its evt_ runId so the chat's terminal state machine can emit per
-  // runId. No-op when no run is in flight.
-  beginTrackedRun?: (runId: string) => void
-  // SYNCHRONOUS instance flag (`this.running`) — NOT the batched React state:
-  // one microtask after send() resolves, state has not flushed yet, so
-  // reading `running()` here would always report false and break run_started.
-  isRunning?: () => boolean
+  // SPEC-2026-12-07: pass the bridge runId into send() so the component creates
+  // its tracking entry synchronously before starting service.run(). This also
+  // covers a preflight error that settles before the caller resumes after await.
   // worker-pull reply (inbound_message): shown as a labelled UNVERIFIED note in
   // the transcript and stored as a normal service history message.
   deliverPeerNote?: (n: { fromSessionId: string; messageId: string; threadId: string; inReplyTo: string; createdAt: string; body: string }) => void
@@ -64,6 +87,7 @@ export interface BridgeChatHandle {
 
 export const registerChatForBridge = (h: BridgeChatHandle | null): void => {
   handle = h
+  if (h) void flushPendingPeerNotes()
 }
 
 export const getChatForBridge = (): BridgeChatHandle | null => handle

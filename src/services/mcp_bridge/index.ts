@@ -10,6 +10,7 @@ import { stopScript } from '@/modules/script_runner'
 import { getActiveWebTab, isWebTab } from '@/common/tab_utils'
 import { macroDisplayPath } from '@/common/macro_path'
 import { getVarsInstance } from '@/common/variables'
+import { registerSendToSessionHandler } from './peer_pull'
 import { delayMs } from '@/common/utils'
 import Ext from '@/common/web_extension'
 import { captureScreenShot } from '@/modules/helper'
@@ -17,7 +18,8 @@ import { getMacroFileNodeList } from '@/recomputed'
 import { store } from '@/redux'
 import { getStorageManager } from '@/services/storage'
 import { DEFAULT_MACRO_AGENT_SYSTEM_PROMPT } from '@/services/ai/macro_agent/service'
-import { getChatForBridge } from '@/containers/sidepanel/components/ai_chat/bridge_hook'
+import { getChatForBridge, queuePeerNoteUntilChatReady, registerChatEventSink, type ChatRunTerminalEvent } from '@/containers/sidepanel/components/ai_chat/bridge_hook'
+import type { SendToSessionResult } from './peer_pull'
 import { ingestDataUrlImage } from '@/containers/sidepanel/components/ai_chat/attachments'
 import { isDevTestBrowser } from './detect'
 import { getAIProviderConfig } from '@/services/ai/computer_use/service'
@@ -191,7 +193,7 @@ class McpBridgeClient {
 
   // Terminal event from the chat's per-runId state machine → bridge frame.
   // Untracked runIds (owner hand chats, unknown dispatches) emit NOTHING.
-  private handleRunTerminal = (ev: ChatRunTerminalEvent) => {
+  handleRunTerminal = (ev: ChatRunTerminalEvent) => {
     if (!this.callbackRuns.has(ev.runId)) return
     const frame: Record<string, unknown> = { type: 'event', run_id: ev.runId, kind: ev.kind, summary: ev.summary, ended_at: ev.endedAt, seq: 1 }
     if (ev.saveFailed) frame.save_failed = true
@@ -230,13 +232,7 @@ class McpBridgeClient {
       const parsed = JSON.parse(String(msg.body || ''))
       body = typeof parsed.text === 'string' ? parsed.text : String(msg.body || '')
     } catch (e) { body = String(msg.body || '') }
-    const chat = getChatForBridge()
-    if (!chat || !chat.deliverPeerNote) {
-      this.log(`peer reply from ${msg.from_session_id || '?'} arrived but the AI Chat pane is not mounted — dropped (ask the sidebar agent to send_to_session again)`)
-      return
-    }
-    this.log(`peer reply from agent session ${msg.from_session_id || '?'} — shown in AI Chat as an UNVERIFIED note`)
-    chat.deliverPeerNote({
+    const queued = queuePeerNoteUntilChatReady({
       fromSessionId: String(msg.from_session_id || ''),
       messageId: String(msg.message_id || ''),
       threadId: String(msg.thread_id || ''),
@@ -244,9 +240,10 @@ class McpBridgeClient {
       createdAt: String(msg.created_at || ''),
       body
     })
+    this.log(`peer reply from agent session ${msg.from_session_id || '?'} — queued for AI Chat as an UNVERIFIED note${queued.droppedOldest ? ' (oldest note dropped: pending queue full)' : ''}`)
   }
 
-  private detectDevBrowser = () => {
+  detectDevBrowser = () => {
     isDevTestBrowser().then(dev => { this.devBrowser = dev })
   }
 
@@ -876,8 +873,12 @@ class McpBridgeClient {
           // the background — poll get_chat until running:false. Two send_chat
           // calls in the same tick resolve exactly one 'accepted' (the other
           // sees the mutable running flag and refuses with a specific error).
-          const sendResult = await chat.send(msg, attachments)
-          if (sendResult !== 'accepted') {
+          // Install the callback sink gate BEFORE send(): a preflight error can
+          // settle before send() returns its accepted Promise to this handler.
+          if (isCallback) this.callbackRuns.add(call.id)
+          const sendResult = await chat.send(msg, attachments, isCallback ? call.id : undefined)
+          if (sendResult !== 'accepted' && sendResult !== 'accepted:no-run') {
+            if (isCallback) this.callbackRuns.delete(call.id)
             const reason =
               sendResult === 'rejected:loading' ? 'the conversation is still loading — retry in a moment.'
                 : sendResult === 'rejected:running' ? 'a chat run is already in progress — poll get_chat until running:false.'
@@ -892,16 +893,15 @@ class McpBridgeClient {
           // paths that accept without launching a run — the bridge then drops
           // its provisional record instead of waiting forever.
           if (isCallback) {
-            // SYNCHRONOUS instance flag: chat.running() reads batched React
-            // state that has not flushed one microtask after send() resolved
-            // — it would always report false here (review BLOCKER, 2026-12-08).
-            const runStarted = chat.isRunning ? chat.isRunning() : chat.running()
-            if (runStarted) {
-              if (chat.beginTrackedRun) chat.beginTrackedRun(call.id)
-              this.callbackRuns.add(call.id)
-              reply({ text: JSON.stringify({ accepted: true, run_started: true, run_id: call.id }) })
+            // send() registered callbackRunId synchronously before starting the
+            // provider. Do not infer run-start from `running`: an immediate
+            // preflight rejection may settle and clear that flag before this
+            // await resumes, but the tracked run must still emit `error`.
+            if (sendResult === 'accepted:no-run') {
+              this.callbackRuns.delete(call.id)
+              reply({ text: JSON.stringify({ accepted: true, run_started: false, reason: 'accepted without starting a chat run (debug-only path)' }) })
             } else {
-              reply({ text: JSON.stringify({ accepted: true, run_started: false, reason: 'accepted but no chat run started (debug/no-run path) — no callback will arrive' }) })
+              reply({ text: JSON.stringify({ accepted: true, run_started: true, run_id: call.id }) })
             }
             break
           }
