@@ -8,7 +8,8 @@ import { activateTab, createTab, getTab, updateUrlForTab } from '@/common/tab_ut
 import storage from '@/common/storage'
 import { SIDEPANEL_TAB_ID } from '@/common/ipc/ipc_bg_cs'
 import { checkIfSidePanelOpen } from './sidepanel'
-import { isSidePanelWindow } from '@/common/utils';
+import { isSidePanelWindow } from '@/common/utils'
+import { patchConfig } from '@/services/storage/fresh/runtime';
 
 // Generate function to get ipc based on tabIdName and some error message
 export function genGetTabIpc (tabIdName: string, purpose: string) {
@@ -100,13 +101,7 @@ export const getPanelTabIpc  = genGetTabIpc('panel', 'dashboard')
 export async function showPanelWindow ({ params, selectCommandIndex }: Record<string, any> = {}): Promise<boolean> {
   const state = await getState()
 
-  await storage.get('config')
-    .then(config => {
-      storage.set('config', {
-        ...config,
-        selectCommandIndex
-      })
-    })
+  await patchConfig({ selectCommandIndex }, { waitForGate: false }).catch(() => {})
 
   const panelTabId = isSidePanelWindow() ?  state.tabIds.lastPanelWindow : state.tabIds.panel
   console.log('panelTabId :>> ', panelTabId)

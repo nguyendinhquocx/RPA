@@ -21,6 +21,7 @@ import { getXFile } from '@/services/xmodules/xfile'
 import SettingsApp from './settings_app'
 import '@/styles/dark-theme.scss'
 import './settings.scss'
+import { resolveStorageGate, watchGateChanges, escapeToBrowser } from '@/services/storage/fresh/runtime'
 
 // modules/ocr.ts (Show OCR Overlay test) reaches the store via window
 window['store'] = store
@@ -34,14 +35,31 @@ const applyTheme = (useDarkTheme: boolean) => {
 const container = document.getElementById('root') as HTMLElement
 const root = createRoot(container)
 
-// getXFile().getConfig() first, same as the panel's bootstrap: in hard-drive
-// mode the storage manager needs the XModule's rootDir before it can list or
-// read anything. Failure is fine — browser mode does not use it.
-Promise.all([
-  storage.get('config'),
-  getXFile().getConfig().catch(() => null)
-]).then(([storedConfig]: any[]) => {
+// Gate first: no XFile/config access and no StorageManager creation until
+// the storage decision is ready. A blocked gate renders only a recovery
+// shell (with the Browser escape when the fault is XFile-specific).
+const bootstrapSettings = async () => {
+  const gate: any = await resolveStorageGate('document').catch((e: any) => ({ status: 'blocked', reason: e && e.message }))
+  if (!gate || gate.status !== 'ready') {
+    const canEscape = !!(gate && gate.actions && gate.actions.includes('browser-escape'))
+    root.render(
+      <div style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>
+        <h3>Chưa khởi tạo được lưu trữ</h3>
+        <p>Lý do: {gate && gate.reason ? gate.reason : 'unresolved'}</p>
+        {canEscape ? <button onClick={() => { escapeToBrowser().catch(() => {}).then(() => window.location.reload()) }}>Dùng Browser</button> : null}
+      </div>
+    )
+    watchGateChanges(() => window.location.reload())
+    return
+  }
+  const [storedConfig]: any[] = await Promise.all([
+    storage.get('config'),
+    gate.mode === StorageStrategyType.XFile
+      ? getXFile().initConfigExplicit().catch(() => null).then(() => getXFile().getConfig().catch(() => null))
+      : Promise.resolve(null)
+  ])
   const config = storedConfig || {}
+  config.storageMode = gate.mode
   config.shareUsageStatistics = usageStatisticsDefault(config)
   applyTheme(!!config.useDarkTheme)
 
@@ -137,4 +155,6 @@ Promise.all([
       </Provider>
     </ConfigProvider>
   )
-})
+}
+
+bootstrapSettings()

@@ -1,6 +1,6 @@
 import { setStyle } from "../../common/dom_utils"
 import { singletonGetter } from "../../common/ts_utils"
-import { getState,updateState } from '../../ext/common/global_state'
+import { getOcrCalibration } from '../../ext/common/global_state'
 import {
   IOcrMatchesHighlighter,
   OcrTextSearchMatchForHighlight,
@@ -293,7 +293,7 @@ export class OcrMatchesHighlighter implements IOcrMatchesHighlighter {
 
   private createRectForMatchOCrExtract (match: OcrTextSearchMatch, styles?: Record<string, string>) {
     (async()=>{
-      const allState= await getState();
+      const calibration = await getOcrCalibration();
       const rect  = ocrMatchRect(match)
       const $rect = document.createElement('div')
       const $rectY = document.createElement('div')
@@ -378,7 +378,7 @@ export class OcrMatchesHighlighter implements IOcrMatchesHighlighter {
       
             const countCalObj = getTickCounter(caliberTick);
       
-            let ocrCalibration = allState['ocrCalibration'] ? allState['ocrCalibration'] : 6;
+            let ocrCalibration = calibration;
             const isDesktopMode = stores.isDesktopMode;
             if(isDesktopMode == "false"){
               ocrCalibration = 7;
@@ -477,7 +477,7 @@ export class OcrMatchesHighlighter implements IOcrMatchesHighlighter {
   private createRectForMatch (match: OcrTextSearchMatch, styles?: Record<string, string>) {
     (async()=>{
 
-    const allState= await getState();
+    const calibration = await getOcrCalibration();
     const rect  = ocrMatchRect(match)
     const $rect = document.createElement('div')
     const $rectY = document.createElement('div')
@@ -553,7 +553,7 @@ export class OcrMatchesHighlighter implements IOcrMatchesHighlighter {
       const caliberTick = cal_tragte;
       const countCalObj = getTickCounter(caliberTick);
       //const ocrCalibration:any = !!localStorage.getItem('ocrCalibration') ? localStorage.getItem('ocrCalibration'):6;
-      let ocrCalibration = allState['ocrCalibration'] ? allState['ocrCalibration'] : 6;
+      let ocrCalibration = calibration;
       const isDesktopMode = stores.isDesktopMode;
       if(isDesktopMode == "false"){
         ocrCalibration = 7;

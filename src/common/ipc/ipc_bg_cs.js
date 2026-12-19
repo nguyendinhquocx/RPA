@@ -4,6 +4,7 @@ import Ext from '../web_extension'
 import log from '../log'
 import { retry, withTimeout, mockAPIWith } from '../utils'
 import { ensureChannelKey } from './cs_channel_key'
+import { handleContentStateRequest } from '../../ext/common/global_state'
 
 const TIMEOUT = -1;
 // this is a constant number to identify sidePanel
@@ -513,11 +514,16 @@ export const bgInit = (fn, getLogServiceForBg) => {
 
     // this is handled here to prevent memory leak from 'PANEL_LOG'
     if(req.cmd == 'PANEL_LOG'){
-      getLogServiceForBg().log(req.args.log)
+      getLogServiceForBg().log(req.args.log, { storageMode: req.args && req.args.storageMode }).catch(() => {})
       return true
     }
 
     switch (req.type) {
+      case 'RPA_OCR_CONTEXT_GET':
+      case 'RPA_RELATIVE_CLICK_CLAIM': {
+        handleContentStateRequest(req, sender).then(sendResponse, () => sendResponse({ ok: false, code: 'state-unavailable' }))
+        return true
+      }
       case 'CONNECT': {
         if (req.cuid) {
           if (req.cuid === SIDEPANEL_CUID) {

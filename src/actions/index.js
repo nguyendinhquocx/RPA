@@ -28,6 +28,7 @@ import { renderLog } from '../common/macro_log'
 import { getLogService } from '../services/log'
 import { getMiscData, MiscKey } from '../services/kv_data/misc_data'
 import { INCREMENT } from '../reducers'
+import { patchConfig as patchStoredConfig } from '../services/storage/fresh/runtime'
 
 let recordedCount = 0
 
@@ -70,9 +71,20 @@ const saveWholeMacrosExtra = ({ dispatch, getState }) => {
 const saveConfig = (function () {
   let lastSize = {}
 
-  return ({dispatch, getState}) => {
+  return ({dispatch, getState}, action) => {
     let { config } = getState()
     config = config || {}
+    // Persist the originating action patch under the shared config lock.
+    // Writing the full Redux snapshot raced other pages and could resurrect
+    // stale destination values; destination fields are rejected here and
+    // must go through the journal transaction instead.
+    const patch = action && action.data && typeof action.data === 'object' && !Array.isArray(action.data) ? action.data : null
+    if (patch) {
+      patchStoredConfig(patch).catch(e => {
+        log.error(`config patch rejected: ${e && e.message}`)
+        dispatch(addLog('error', `Không lưu được cấu hình: ${e && e.message ? e.message : String(e)}`))
+      })
+    }
 
     const savedSize = config.size ? config.size[config.showSidebar ? 'with_sidebar' : 'standard'] : null
     const finalSize = savedSize || (
@@ -98,14 +110,9 @@ const saveConfig = (function () {
       })
     }
 
-    storage.set('config', config)
     lastSize = finalSize
-    // OPEN-ISSUES 38: mirror the shareable subset into <home>/settings.json +
-    // keys.json when the Desktop Automation module answers (debounced,
-    // content-checked; the sharedSettingsWrittenAt write-back stops here)
-    // (lazy import: the service reaches the XModule layer, which must not be
-    // pulled into the actions module at load time)
-    import('@/services/shared_settings').then(m => m.scheduleSharedSettingsPush(config, ts => dispatch({ type: T.UPDATE_CONFIG, data: { sharedSettingsWrittenAt: ts } }))).catch(() => {})
+    // Shared-settings file push is disabled without a verified native
+    // atomic/CAS primitive (see services/shared_settings).
   }
 })()
 
@@ -862,7 +869,7 @@ export function addLog (type, text, options = {}) {
           let report = document.querySelector('.report').textContent;
           logItem.text = report;
         }
-        csIpc.ask('PANEL_LOG', { log: renderLog(logItem, true) })
+        csIpc.ask('PANEL_LOG', { log: renderLog(logItem, true), storageMode: getStorageManager().getCurrentStrategyType() })
       }, 0)
     }
 
@@ -1387,7 +1394,7 @@ export function setEditorActiveTab (tab) {
 // can all start together. Web Locks is available in the supported browsers.
 function withPreinstallLock (macroStorage, action) {
   const locks = typeof navigator !== 'undefined' && navigator.locks
-  if (!locks || typeof locks.request !== 'function') return action()
+  if (!locks || typeof locks.request !== 'function') return Promise.reject(new Error('unsupported-lock'))
   const folder = macroStorage.dirPath('/')
   const identity = macroStorage.isWin32Path()
     ? folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
@@ -1405,10 +1412,8 @@ const fileExistsStrict = (fileStorage, filePath) => fileStorage.stat(filePath)
 // write one { relativePath: macroJSON } map below the preinstall folder —
 // used only by the explicit Restore Demo action. Automatic seeding builds a
 // full read-only preflight plan first, then creates directories and writes.
-function writePreinstallMacroSet (preTcs) {
+function writePreinstallMacroSet (preTcs, macroStorage) {
   if (!preTcs || !Object.keys(preTcs).length)  return Promise.resolve()
-
-  const macroStorage = getStorageManager().getMacroStorage()
   const path = macroStorage.getPathLib()
   const folders = Object.keys(preTcs).map(relativePath => {
     return path.join(
@@ -1453,11 +1458,9 @@ function writePreinstallMacroSet (preTcs) {
 // macros themselves: forcing these into browser storage left file-mode
 // installs with demo macros on disk whose csv/vision resources did not
 // exist where the commands actually read them
-function installPreinstallCsvs (dispatch) {
+function installPreinstallCsvs (dispatch, csvStorage) {
   const list = PREINSTALL_CSV_LIST
   if (list.length === 0)  return Promise.resolve()
-
-  const csvStorage  = getStorageManager().getCSVStorage()
 
   return csvStorage.ensureDir()
   .then(() => {
@@ -1479,11 +1482,9 @@ function installPreinstallCsvs (dispatch) {
 }
 
 // Demo vision images — current storage mode, see the csv note above
-function installPreinstallVisionImages (dispatch) {
+function installPreinstallVisionImages (dispatch, visionStorage) {
   const list = PREINSTALL_VISION_LIST
   if (list.length === 0)  return Promise.resolve()
-
-  const visionStorage   = getStorageManager().getVisionStorage()
 
   return visionStorage.ensureDir()
   .then(() => {
@@ -1554,7 +1555,7 @@ function makeMacroSeedTasks (preTcs, macroStorage) {
       legacyTwin,
       directory: path.join(config.preinstall.macroFolder, path.dirname(relativePath)),
       load: () => Promise.resolve(macro),
-      write: content => macroStorage.write(filePath, content)
+      write: content => macroStorage.writeIfAbsent(filePath, content, legacyTwin ? [legacyTwin] : [])
     }
   })
 }
@@ -1569,7 +1570,7 @@ function makeAssetSeedTasks (list, fileStorage, kind, load, wrap = value => valu
       filePath: fileName,
       directory: '/',
       load: () => Promise.resolve().then(() => load(url)).then(wrap),
-      write: content => fileStorage.write(fileName, content)
+      write: content => fileStorage.writeIfAbsent(fileName, content)
     }
   })
 }
@@ -1683,7 +1684,9 @@ function applyPreinstallSeedPlan (plan, dispatch, macroStorage, csvStorage, visi
             skippedLateWriters += 1
             return undefined
           }
-          return item.task.write(item.content)
+          return item.task.write(item.content).then(created => {
+            if (!created) skippedLateWriters += 1
+          })
         }))
     )
       .then(() => {
@@ -1712,6 +1715,9 @@ export function seedDefaultMacrosIfMissing (stores) {
     const macroStorage = (stores && stores.macroStorage) || storageManager.getMacroStorage()
     const csvStorage = (stores && stores.csvStorage) || storageManager.getCSVStorage()
     const visionStorage = (stores && stores.visionStorage) || storageManager.getVisionStorage()
+    if ([macroStorage, csvStorage, visionStorage].some(storage => typeof storage.writeIfAbsent !== 'function')) {
+      return Promise.reject(new Error('safe Browser seeding unavailable'))
+    }
     const tasks = [
       ...makeMacroSeedTasks(getWelcomeMacroSet(), macroStorage),
       ...makeMacroSeedTasks(JS_PREINSTALL, macroStorage),
@@ -1744,7 +1750,10 @@ export function restoreDemoMacros (kind /* 'js' | 'classic' */) {
   // caller's .catch as a rejection — thrown bare, it bypassed the button's
   // error handler and the restore died with no message at all.
   return (dispatch) => Promise.resolve().then(() => {
-    const macroStorage = getStorageManager().getMacroStorage()
+    const manager = getStorageManager()
+    const macroStorage = manager.getMacroStorage()
+    const csvStorage = manager.getCSVStorage()
+    const visionStorage = manager.getVisionStorage()
     return withPreinstallLock(macroStorage, () => {
       log('PREINSTALL_CSV_LIST', PREINSTALL_CSV_LIST)
       log('PREINSTALL_VISION_LIST', PREINSTALL_VISION_LIST)
@@ -1760,9 +1769,9 @@ export function restoreDemoMacros (kind /* 'js' | 'classic' */) {
       }
 
       return removeDemoFolder().then(() => Promise.all([
-        writePreinstallMacroSet(kind === 'classic' ? CLASSIC_PREINSTALL : JS_PREINSTALL),
-        installPreinstallCsvs(dispatch),
-        installPreinstallVisionImages(dispatch)
+        writePreinstallMacroSet(kind === 'classic' ? CLASSIC_PREINSTALL : JS_PREINSTALL, macroStorage),
+        installPreinstallCsvs(dispatch, csvStorage),
+        installPreinstallVisionImages(dispatch, visionStorage)
       ]))
     })
   })

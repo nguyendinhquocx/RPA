@@ -1,7 +1,6 @@
 import { retry, until, singletonGetter } from '../ts_utils'
 import { withConsecutive, WeakConsecutive } from '../consecutive'
 import { Ipc } from './ipc_promise'
-import storage from '../storage'
 import Ext from '../web_extension'
 import { openBgWithCs } from './ipc_bg_cs'
 
@@ -23,7 +22,7 @@ const ipcCacheStorageKey = 'ipc_cache'
 // --- extension session ------------------------------------------------------
 //
 // A cache entry describes a content script, but it outlives one: the entry
-// lives in storage.local, the script lives in the page. Reloading or updating
+// lives in storage.session, the script lives in the page. Reloading or updating
 // the extension (every dev rebuild) kills every content script at once, and a
 // browser restart hands the same tab ids out to different pages — either way
 // the surviving entries describe scripts that are gone, and callers used to
@@ -111,7 +110,29 @@ export class IpcCache {
   private cuidIpcMap: Record<string, Ipc> = {}
 
   fetch(): Promise<Record<string, TabIpcItem>> {
-    return storage.get(ipcCacheStorageKey).then(cache => cache || {})
+    const area = sessionArea()
+    if (!area) return Promise.reject(new Error('session-storage-unavailable'))
+    return Promise.resolve(area.get(ipcCacheStorageKey)).then((value: any) => {
+      const cache = value && value[ipcCacheStorageKey]
+      if (cache === undefined) return {}
+      if (!cache || typeof cache !== 'object' || Array.isArray(cache)) throw new Error('invalid-ipc-cache')
+      return cache
+    })
+  }
+
+  // Session storage is shared by trusted extension contexts but its get/set
+  // pair is not an atomic RMW. One origin-wide lock protects every mutation.
+  private mutate<T> (update: (cache: Record<string, TabIpcItem>) => { value: T, write: boolean }): Promise<T> {
+    const locks = typeof navigator !== 'undefined' && navigator.locks
+    const area = sessionArea()
+    if (!area) return Promise.reject(new Error('session-storage-unavailable'))
+    if (!locks || typeof locks.request !== 'function') return Promise.reject(new Error('unsupported-lock'))
+    return locks.request('uivision:rpa:ipc-cache:v1', { mode: 'exclusive' }, async () => {
+      const cache = await this.fetch()
+      const result = update(cache)
+      if (result.write) await area.set({ [ipcCacheStorageKey]: cache })
+      return result.value
+    })
   }
 
 
@@ -169,7 +190,7 @@ export class IpcCache {
   }
 
   set (tabId: number, ipc: Ipc, cuid: number): Promise<void> {
-    return getSessionId().then(sessionId => this.fetch().then(cache => {
+    return getSessionId().then(sessionId => this.mutate(cache => {
       cache[tabId] = {
         ipc,
         cuid,
@@ -180,23 +201,18 @@ export class IpcCache {
         ...(sessionId ? { session: sessionId } : {})
       }
       // remove functions from cache object to avoid errors in saving object in storage in firefox
-      let cacheObj = JSON.parse(JSON.stringify(cache))
-      return storage.set(ipcCacheStorageKey, cacheObj).then(() => {})
+      cache[tabId] = JSON.parse(JSON.stringify(cache[tabId]))
+      return { value: undefined, write: true }
     }))
   }
 
   setStatus (tabId: number, status: IpcStatus, updateTimestamp = false): Promise<boolean> {
-    return this.fetch().then(cache => {
+    return this.mutate(cache => {
       const found = cache[tabId]
-      if (!found) return false
-
+      if (!found) return { value: false, write: false }
       found.status = status
-
-      if (updateTimestamp) {
-        found.timestamp = new Date().getTime()
-      }
-
-      return storage.set(ipcCacheStorageKey, cache)
+      if (updateTimestamp) found.timestamp = new Date().getTime()
+      return { value: true, write: true }
     })
   }
 
@@ -225,9 +241,9 @@ export class IpcCache {
   }
 
   del (tabId: number): Promise<void> {
-    return this.fetch().then(cache => {
+    return this.mutate(cache => {
       delete cache[tabId]
-      return storage.set(ipcCacheStorageKey, cache).then(() => {})
+      return { value: undefined, write: true }
     })
   }
 
@@ -236,17 +252,12 @@ export class IpcCache {
   // to different pages, so "the tab id still exists" says nothing about the
   // content script the entry describes. Runs at every background start.
   cleanup (tabIdDict: Record<string, boolean>): Promise<Record<string, TabIpcItem>> {
-    return getSessionId().then(sessionId => {
-      return this.fetch().then(cache => {
-        Object.keys(cache).forEach(tabId => {
-          if (!tabIdDict[tabId] || !isSameSession(cache[tabId], sessionId)) {
-            delete cache[tabId]
-          }
-        })
-
-        return storage.set(ipcCacheStorageKey, cache).then(() => cache)
+    return getSessionId().then(sessionId => this.mutate(cache => {
+      Object.keys(cache).forEach(tabId => {
+        if (!tabIdDict[tabId] || !isSameSession(cache[tabId], sessionId)) delete cache[tabId]
       })
-    })
+      return { value: cache, write: true }
+    }))
   }
 
   private getCachedIpc (cuid: string, tabId: number): Ipc {

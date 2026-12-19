@@ -4,6 +4,7 @@ import storage from '@/common/storage'
 import { OPENAI_COMPAT } from '@/common/constant'
 import { getInstallId } from '@/services/ai/install_id'
 import { commandScopes } from '@/common/command'
+import { resolveStorageGate, watchGateChanges, getGateStatus } from '@/services/storage/fresh/runtime'
 
 const KEY = 'usageStatisticsV1'
 const LAST_ATTEMPT_DAY = 'usageStatisticsLastAttemptDay'
@@ -66,6 +67,8 @@ export function startUsageStatistics() {
       Number.isInteger(item.count) && item.count > 0 && item.count <= 1000000)
     if (!accepted.length) return
     serial(async () => {
+      // No queue writes before the storage gate has decided (fresh proof).
+      if (getGateStatus().status !== 'ready') return
       if (!(await enabled())) return
       const data = (await storage.get(KEY)) || { days: {} }
       const day = new Date().toISOString().slice(0, 10)
@@ -92,5 +95,11 @@ export function startUsageStatistics() {
     }
   })
   // Use ordinary extension startup/activity; no scheduled background wakeups.
-  serial(flush)
+  // The startup flush is deferred until the storage gate is ready: flushing
+  // writes attempt/ack keys (and generates an install id) that would falsify
+  // fresh-profile evidence in a just-installed profile.
+  resolveStorageGate('background').then((result: any) => {
+    if (result && result.status === 'ready') serial(flush)
+  }).catch(() => {})
+  watchGateChanges(() => serial(flush))
 }

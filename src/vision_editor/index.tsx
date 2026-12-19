@@ -16,6 +16,7 @@ import { Point, BoxAnchorPosition, getAnchorRects as getAnchorRectsForBox } from
 import { polyfillTimeoutFunctions } from '@/services/timeout/cs_timeout'
 import csIpc from '@/common/ipc/ipc_cs'
 import { installGoUivLinkDecorator } from '@/common/uiv_link'
+import { resolveStorageGate, watchGateChanges, escapeToBrowser } from '../services/storage/fresh/runtime'
 
 // import 'antd/dist/antd.css'
 import './index.scss'
@@ -635,15 +636,36 @@ function restoreConfig () {
   })
 }
 
+function renderBlocked (gate: any) {
+  const canEscape = !!(gate && gate.actions && gate.actions.includes('browser-escape'))
+  ReactDOM.render(
+    <div style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>
+      <h3>Chưa khởi tạo được lưu trữ</h3>
+      <p>Lý do: {gate && gate.reason ? gate.reason : 'unresolved'}</p>
+      {canEscape ? <button onClick={() => { escapeToBrowser().catch(() => {}).then(() => window.location.reload()) }}>Dùng Browser</button> : null}
+    </div>,
+    rootEl
+  )
+}
+
 function init () {
-  return Promise.all([
-    restoreConfig(),
-    getXFile().getConfig()
-  ])
-  .then(([config, xFileConfig]) => {
-    getStorageManager(config.storageMode)
+  return resolveStorageGate('document')
+  .then(async (gate: any) => {
+    if (!gate || gate.status !== 'ready') {
+      renderBlocked(gate)
+      watchGateChanges(() => window.location.reload())
+      return
+    }
+    const config = await restoreConfig()
+    config.storageMode = gate.mode
+    if (gate.mode === StorageStrategyType.XFile) {
+      await getXFile().initConfigExplicit().catch(() => null)
+      await getXFile().getConfig().catch(() => null)
+    }
+    getStorageManager(config.storageMode, { getConfig: () => config })
     render()
-  }, render)
+  })
+  .catch((e: any) => renderBlocked({ status: 'blocked', reason: e && e.message }))
 }
 
 init()

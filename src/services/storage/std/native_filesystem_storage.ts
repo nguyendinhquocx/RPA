@@ -178,8 +178,11 @@ export class NativeFileSystemStandardStorage extends StandardStorage implements 
   }
 
   protected __list (directoryPath: string = '/', brief: boolean = false): Promise<Entry[]> {
-    return this.ensureBaseDir()
-    .then(() => {
+    // Read path must not create directories: a missing base/sub folder is
+    // simply an empty listing (creation happens only on writes, guarded).
+    return this.fs.directoryExists({ path: this.dirPath(directoryPath) })
+    .then(exists => {
+      if (!exists) return []
       return this.fs.getEntries({
         brief,
         path:       this.dirPath(directoryPath),
@@ -245,21 +248,15 @@ export class NativeFileSystemStandardStorage extends StandardStorage implements 
   }
 
   protected __removeFile (filePath: string): Promise<void> {
-    return this.ensureBaseDir()
-    .then(() => {
-      return this.fs.deleteFile({
-        path: this.filePath(filePath)
-      })
-      .then(() => {})
+    return this.fs.deleteFile({
+      path: this.filePath(filePath)
     })
+    .then(() => {})
   }
 
   protected __removeEmptyDirectory (directoryPath: string): Promise<void> {
-    return this.ensureBaseDir()
-    .then(() => {
-      return this.fs.removeDirectory({ path: this.dirPath(directoryPath) })
-      .then(() => {})
-    })
+    return this.fs.removeDirectory({ path: this.dirPath(directoryPath) })
+    .then(() => {})
   }
 
   protected __moveFile (filePath: string, newPath: string): Promise<void> {

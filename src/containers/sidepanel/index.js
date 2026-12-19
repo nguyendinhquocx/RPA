@@ -282,6 +282,7 @@ class Sidepanel extends React.Component {
     if (this.unsubscribeScriptStatus) this.unsubscribeScriptStatus()
     if (this.unsubscribeScriptDone) this.unsubscribeScriptDone()
     if (this.unsubscribeScriptWait) this.unsubscribeScriptWait()
+    if (this._onBackgroundStateChanged) Ext.storage.onChanged.removeListener(this._onBackgroundStateChanged)
   }
 
   openDebugProviderChoice = () => {
@@ -691,18 +692,16 @@ class Sidepanel extends React.Component {
     // Config sync is centralized in src/index.js, which refreshes the XFile
     // root cache before publishing macroDir to Redux. This listener handles
     // only background routing state so it cannot render a stale-root path.
-    storage.addListener(([storage]) => {
-      // IDE window opened/closed → panel routing changes in the background
-      // state; only these two fields matter (background_state also changes on
-      // every tab switch via lastActivated — don't re-check on those)
-      if (storage.key === C.STATE_STORAGE_KEY) {
-        const oldTabIds = (storage.oldValue && storage.oldValue.tabIds) || {}
-        const newTabIds = (storage.newValue && storage.newValue.tabIds) || {}
-        if (oldTabIds.panel !== newTabIds.panel || oldTabIds.lastPanelWindow !== newTabIds.lastPanelWindow) {
-          this.checkIdeWindowOpen()
-        }
+    this._onBackgroundStateChanged = (changes, areaName) => {
+      if (areaName !== 'session' || !changes[C.STATE_STORAGE_KEY]) return
+      const stateChange = changes[C.STATE_STORAGE_KEY]
+      const oldTabIds = (stateChange.oldValue && stateChange.oldValue.tabIds) || {}
+      const newTabIds = (stateChange.newValue && stateChange.newValue.tabIds) || {}
+      if (oldTabIds.panel !== newTabIds.panel || oldTabIds.lastPanelWindow !== newTabIds.lastPanelWindow) {
+        this.checkIdeWindowOpen()
       }
-    })
+    }
+    Ext.storage.onChanged.addListener(this._onBackgroundStateChanged)
   }
 
   componentDidUpdate(prevProps) {

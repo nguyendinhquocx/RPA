@@ -1,4 +1,5 @@
 import storage from '@/common/storage'
+import { getGateStatus } from '@/services/storage/fresh/runtime'
 const INSTALL_ID_STORAGE_KEY = 'uivisionAIInstallId'
 
 let cachedInstallId: string | null = null
@@ -32,6 +33,10 @@ export const getInstallIdSync = (): string => {
   if (cachedInstallId) return cachedInstallId
   const tentative = generateInstallId()
   cachedInstallId = tentative
+  // Never write before the storage gate is ready: an install-id key created
+  // during a fresh install's boot would falsify the fresh evidence. The
+  // tentative in-memory value still serves synchronous callers meanwhile.
+  if (getGateStatus().status !== 'ready') return tentative
   storage
     .get(INSTALL_ID_STORAGE_KEY)
     .then((stored: any) => {
@@ -45,4 +50,8 @@ export const getInstallIdSync = (): string => {
   return tentative
 }
 
-getInstallId().catch(() => {})
+// Read-only warm-up (never generates/writes): a pre-gate write here would
+// break fresh-profile proof. Explicit getInstallId() callers run post-gate.
+storage.get(INSTALL_ID_STORAGE_KEY).then((stored: any) => {
+  if (typeof stored === 'string' && stored.length > 0) cachedInstallId = stored
+}).catch(() => {})

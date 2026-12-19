@@ -11,6 +11,8 @@ db.version(2).stores({
   testSuites: 'id,name,updateTime'
 })
 
-db.open();
-
+// No db.open() at import time: opening creates/upgrades the IndexedDB
+// database, which would destroy fresh-profile evidence before the storage
+// gate decides. Dexie opens lazily on the first table operation — by then
+// the panel bootstrap has passed the gate.
 export default db

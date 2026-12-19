@@ -1,4 +1,22 @@
 import { NativeMessagingHost } from '../native_host'
+import { nativeGateway } from '../storage/fresh/runtime'
+
+// FS/disk methods routed through the NativeFsGateway. Non-FS RPCs
+// (capture, OCR, input, launch, permissions, ...) stay direct so desktop
+// automation keeps working while an XFile marker is pending. set_home_dir
+// is deliberately NOT here: it must go through saveXFileHome's journal
+// transaction (fresh/runtime), never as a bare invoke.
+const GATEWAY_READ_METHODS = new Set([
+  'file_exists', 'directory_exists', 'read_all_text', 'read_all_bytes',
+  'get_file_size', 'read_file_range', 'get_settings_paths', 'get_visual_compatibility'
+])
+// save_visual_compatibility is deliberately NOT gated: it carries no path
+// (the host owns its machine-storage file), so the marker protocol cannot
+// describe it. Everything else file-touching goes through the gateway.
+const GATEWAY_WRITE_METHODS = new Set([
+  'write_all_text', 'write_all_bytes', 'append_all_text', 'append_all_bytes',
+  'delete_file', 'create_directory', 'remove_directory', 'move_file', 'copy_file'
+])
 
 // Client for the xmodule2 native host: ONE host name, ONE exe, the union of
 // all method families (xfile + xy + cv + ocr). Dev install:
@@ -133,7 +151,12 @@ export function getXModule2API (): XModule2API {
   let pReady = host.connectAsync()
 
   const invoke = (method: string, params: any = {}): Promise<any> => {
-    return pReady.then(() => host.invokeAsync(method, params))
+    return pReady.then(() => {
+      const run = () => host.invokeAsync(method, params)
+      if (GATEWAY_READ_METHODS.has(method)) return nativeGateway.read(method, params, run)
+      if (GATEWAY_WRITE_METHODS.has(method)) return nativeGateway.write(method, params, run)
+      return run()
+    })
   }
 
   const api: XModule2API = {

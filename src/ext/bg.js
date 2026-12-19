@@ -39,6 +39,7 @@ import interceptLog from '@/common/intercept_log'
 import { getWindowSize } from '../common/resize_window'
 import { markAutomationTab, unmarkAutomationTabs, bindAutomationTabMarkEvents } from './automation_tab_mark'
 import { isDevTestBrowser } from '../services/mcp_bridge/detect'
+import { resolveStorageGate, patchConfig, TICKET_KEY } from '../services/storage/fresh/runtime'
 
 const downloadMan = new DownloadMan();
 
@@ -265,14 +266,21 @@ const isUpgradeViewed = () => {
 const showUpgradePageIfNeeded = () => {
   // FORK MODIFICATION (nguyendinhquocx/RPA): do not open promo tabs after an
   // update. Keep the badge/flag bookkeeping so the NEW badge does not stick.
-  return isUpgradeViewed()
-  .then(isViewed => {
-    if (isViewed) return false
+  // While an install ticket is pending the document storage gate owns all
+  // local writes: writing upgrade_not_viewed on this first toolbar click
+  // would falsify fresh evidence before the gate collects it.
+  return storage.get(TICKET_KEY)
+  .then(ticket => {
+    if (ticket) return false
+    return isUpgradeViewed()
+    .then(isViewed => {
+      if (isViewed) return false
 
-    Ext.action.setBadgeText({ text: '' })
+      Ext.action.setBadgeText({ text: '' })
 
-    return Ext.storage.local.set({ upgrade_not_viewed: '' })
-    .then(() => false)
+      return Ext.storage.local.set({ upgrade_not_viewed: '' })
+      .then(() => false)
+    })
   })
   .catch(e => {
     log.warn(`could not show the upgrade page: ${e && e.message}`)
@@ -421,22 +429,32 @@ const getStorageManagerForBg = singletonGetterByKey(
 )
 
 const getCurrentStorageManager = () => {
-  const restoreConfig = () => {
-    return storage.get('config')
-  }
-
-  return Promise.all([
-    restoreConfig(),
-    getXFile().getConfig()
-  ])
-  .then(([config, xFileConfig]) => {
-    return getStorageManagerForBg(config.storageMode)
+  // The background never guesses a mode: only a gate-ready decision may
+  // create a StorageManager here. While a fresh install is still probing
+  // (ticket present, no authority yet) this rejects instead of falling
+  // back to a provisional Browser/XFile manager.
+  return resolveStorageGate('background')
+  .then(gate => {
+    if (!gate || gate.status !== 'ready') {
+      throw new Error(`storage gate blocked: ${gate && gate.reason ? gate.reason : 'unresolved'}`)
+    }
+    const restoreConfig = () => storage.get('config')
+    return Promise.all([
+      restoreConfig(),
+      gate.mode === StorageStrategyType.XFile ? getXFile().getConfig().catch(() => null) : Promise.resolve(null)
+    ])
+    .then(([config]) => getStorageManagerForBg(gate.mode || (config && config.storageMode)))
   })
 }
 
 const getLogServiceForBg = singletonGetter(() => {
   return new LogService({
-    waitForStorageManager: getCurrentStorageManager
+    waitForStorageManager: getCurrentStorageManager,
+    getStorageManagerByMode: (mode) => resolveStorageGate('background')
+      .then(gate => {
+        if (!gate || gate.status !== 'ready') throw new Error(`storage gate blocked: ${gate && gate.reason}`)
+        return getStorageManagerForBg(mode || gate.mode)
+      })
   })
 })
 
@@ -1416,7 +1434,7 @@ const onRequestAsync = async (cmd, args) => {
       return isTimeToBackup().then(obj => obj.timeout)
 
     case 'PANEL_LOG':
-      return getLogServiceForBg().log(args.log)
+      return getLogServiceForBg().log(args.log, { storageMode: args.storageMode })
 
     case 'PANEL_CALL_PLAY_TAB': {
       const { ipcTimeout, ipcNoLaterThan, payload } = args
@@ -1752,11 +1770,18 @@ const onRequestAsync = async (cmd, args) => {
 
     case 'PANEL_HIGHLIGHT_OCR_MATCHES': {
       if (args.isDesktop) {
-        return getCurrentStorageManager()
-        .then(storageManager => {
-          const source = storageManager.getCurrentStrategyType() === StorageStrategyType.XFile
+        // Pinned-run aware: the sender's effective mode wins over the
+        // background base mode (a pinned XFile run from a Browser base
+        // must highlight against HardDrive, and vice versa).
+        const pinnedSource = args.storageMode === StorageStrategyType.XFile
+          ? DesktopScreenshot.ImageSource.HardDrive
+          : args.storageMode === StorageStrategyType.Browser
+            ? DesktopScreenshot.ImageSource.Storage
+            : null
+        return (pinnedSource ? Promise.resolve(pinnedSource) : getCurrentStorageManager().then(storageManager => storageManager.getCurrentStrategyType() === StorageStrategyType.XFile
                             ? DesktopScreenshot.ImageSource.HardDrive
-                            : DesktopScreenshot.ImageSource.Storage
+                            : DesktopScreenshot.ImageSource.Storage))
+        .then(source => {
 
           return runInDesktopScreenshotEditor(args.screenAvailableSize, {
             type: DesktopScreenshot.RequestType.DisplayOcrResult,
@@ -2890,14 +2915,16 @@ const markUpgraded = () => {
   // has to infer it from showClassicMacros — a config value nothing else needs
   // any more. One explicit false here makes the flag authoritative in both
   // directions and leaves that inference as a genuine last resort.
-  storage.get('config')
-  .then(config => storage.set('config', {
-    ...config,
-    macroFreshInstall: false
-  }))
+  const patch = patchConfig({ macroFreshInstall: false }, { waitForGate: false }).catch(() => {})
 
-  return Ext.storage.local.set({
-    upgrade_not_viewed: 'not_viewed'
+  return storage.get(TICKET_KEY).then(ticket => {
+    // A pending fresh ticket means the gate has not decided yet — writing
+    // upgrade markers now would falsify fresh evidence. Skip silently;
+    // the next background start re-runs version detection post-decision.
+    if (ticket) return patch
+    return patch.then(() => Ext.storage.local.set({
+      upgrade_not_viewed: 'not_viewed'
+    }))
   })
 }
 
@@ -2909,30 +2936,19 @@ const markUpgraded = () => {
 // isExistingInstall check would call this profile an upgrade.
 const markFreshInstall = () => {
   // FORK MODIFICATION: no automatic welcome tab on first install.
-  return storage.get('config')
-  .then(config => {
-    return storage.set('config', {
-      ...config,
-      showTestCaseTab: false,
-      // side panel lands on the AI Chat tab on its first open (the
-      // flag is cleared there after use)
-      openAiChatTabOnce: true,
-      // The browser's own answer to "is this a new user?". restoreConfig
-      // can only ask whether a config exists, which is true for any
-      // reload of an unpacked extension — so it cannot tell a genuine
-      // first install from an update, and the setup dialog was
-      // recommending the upgrade path to brand new users.
-      macroFreshInstall: true,
-      showClassicMacros: false,
-      // Same marker restoreConfig() stamps: this config was born at install,
-      // not carried over from an earlier build. On Chrome this write races
-      // initUpgradeDetectionByVersion's config read (onInstalled fires on the
-      // same background start), and without the marker losing that race made
-      // a brand-new profile look like a pre-marker upgrade — welcome page
-      // PLUS the NEW badge / what's-new.
-      configBornFresh: true
-    })
-  })
+  // Chrome fresh installs no longer land here: onInstalled('install')
+  // writes only the install ticket and the panel gate's journal creates
+  // the config. This remains the Firefox path (no onInstalled there),
+  // persisting the same flags as an origin patch through the config
+  // store after the gate — never a full-object write.
+  return patchConfig({
+    showTestCaseTab: false,
+    openAiChatTabOnce: true,
+    macroFreshInstall: true,
+    showClassicMacros: false,
+    configBornFresh: true
+  }, { waitForGate: false })
+  .then(() => undefined, () => undefined)
 }
 
 const initOnInstalled = () => {
@@ -2943,7 +2959,20 @@ const initOnInstalled = () => {
       // * Why doesn't it fire in firefox?
       switch (reason) {
         case 'install': {
-          return markFreshInstall()
+          // Chrome/Chromium production only (Firefox never fires this):
+          // write ONLY the install ticket. No config, no markers — the
+          // document gate proves freshness, probes the host and commits
+          // the storage decision through one journal.
+          if (Ext.isFirefox()) return markFreshInstall()
+          const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+          return Ext.storage.local.set({
+            [TICKET_KEY]: {
+              token,
+              installedAt: Date.now(),
+              version: Ext.runtime.getManifest().version,
+              extensionId: Ext.runtime.id
+            }
+          })
         }
 
         case 'update': {
@@ -2971,8 +3000,13 @@ const initUpgradeDetectionByVersion = () => {
 
   const version = Ext.runtime.getManifest().version
 
-  return Ext.storage.local.get(LAST_SEEN_VERSION_KEY)
+  // A pending install ticket means a fresh Chrome install whose storage
+  // decision belongs to the document gate — defer all version markers
+  // until after that decision (a later SW wake re-runs this check).
+  return storage.get(TICKET_KEY)
+  .then(ticket => ticket ? undefined : Ext.storage.local.get(LAST_SEEN_VERSION_KEY))
   .then(obj => {
+    if (!obj) return
     const lastSeen = obj[LAST_SEEN_VERSION_KEY]
 
     // Nothing stored yet: either a brand new profile, or an existing user on
@@ -2980,9 +3014,19 @@ const initUpgradeDetectionByVersion = () => {
     // decides between the welcome page and staying quiet — and it is only
     // possible here, before anything has had a chance to write a config.
     if (!lastSeen) {
-      return Ext.storage.local.set({ [LAST_SEEN_VERSION_KEY]: version })
-      .then(() => storage.get('config'))
+      // Classify BEFORE writing the version marker: reading config after
+      // seeding last_seen_version could misread a brand-new profile. With
+      // no config at all this may be a fresh install whose install ticket
+      // has not been delivered yet (SW eval races onInstalled) — defer the
+      // marker entirely; the storage gate owns the first-write decision
+      // and the next SW wake re-checks once a config exists.
+      return storage.get('config')
       .then(existingConfig => {
+        if (!existingConfig || !Object.keys(existingConfig).length) return null
+        return Ext.storage.local.set({ [LAST_SEEN_VERSION_KEY]: version }).then(() => existingConfig)
+      })
+      .then(existingConfig => {
+        if (!existingConfig) return
         // A config WITHOUT the born-fresh marker means this profile ran a
         // pre-marker build before, so it is an upgrade — arm the badge and
         // the "what's new" page (opens on the next toolbar click) like any

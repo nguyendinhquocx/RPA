@@ -21,6 +21,7 @@ import { readableSize } from '@/services/storage/flat/storage'
 import { captureImage } from './helper'
 import { getXFile } from '@/services/xmodules/xfile'
 import { runAiProviderOcr, AI_PROVIDER_OCR_ENGINE } from '@/services/ai/aiocr/service'
+import { getStorageManager } from '@/services/storage'
 
 // --- XModule Local OCR availability probe -----------------------------------
 // AUTHORING-time helper, deliberately NOT used to switch engines at runtime:
@@ -428,7 +429,7 @@ export const ocrViewportCalibration = ({ store, isDesktop }) => {
       ]
 
       // show overlay on website
-      return csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', {
+      return csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', { storageMode: getStorageManager().getCurrentStrategyType(),
         ocrMatches,
         isDesktop,
         screenAvailableSize: {
@@ -492,7 +493,7 @@ export const ocrViewport = ({ store, isDesktop }) => {
 
       // show overlay on website
       //
-      return csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', {
+      return csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', { storageMode: getStorageManager().getCurrentStrategyType(),
         ocrMatches,
         isDesktop,
         screenAvailableSize: {

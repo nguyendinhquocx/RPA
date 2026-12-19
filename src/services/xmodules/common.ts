@@ -1,4 +1,5 @@
 import storage from '../../common/storage'
+import { patchConfigKey } from '../storage/fresh/runtime'
 
 export enum XModuleTypes {
   XFile    = 'xFile',
@@ -41,7 +42,15 @@ export abstract class XModule<T extends IXModuleBasicAPI> implements IXModule, I
   abstract initConfig (): Promise<any>
 
   constructor () {
-    this.initConfig()
+    // No initConfig side effect at construction: creating the default home
+    // and writing xmodule config must wait until explicitly requested
+    // after the storage gate has decided. getConfig() is read-only.
+  }
+
+  // Explicit post-gate initialization (bootstrap calls this only when the
+  // decided mode actually needs the module).
+  initConfigExplicit (): Promise<any> {
+    return this.initConfig()
   }
 
   getVersion (): Promise<VersionInfo> {
@@ -63,26 +72,13 @@ export abstract class XModule<T extends IXModuleBasicAPI> implements IXModule, I
   }
 
   setConfig (config: Record<string, any>): Promise<boolean> {
-    this.cachedConfig = {
-      ...this.cachedConfig,
-      ...config
-    }
-
-    return this.getConfig()
-    .then(oldConfig => {
-      const nextConfig = {
-        ...oldConfig,
-        ...config
-      }
-
-      return storage.set(this.getStoreKey(), nextConfig)
-      .then(success => {
-        if (success) {
-          this.cachedConfig = nextConfig
-        }
-
-        return success
-      })
+    // Persist through the shared config store (origin patch under the
+    // config lock, after the storage gate). The cache is published only
+    // after the write succeeds — never optimistically.
+    return patchConfigKey(this.getStoreKey(), config, { waitForGate: false })
+    .then((nextConfig: Record<string, any>) => {
+      this.cachedConfig = nextConfig
+      return true
     })
   }
 

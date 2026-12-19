@@ -7855,7 +7855,7 @@ export async function probeFind (kind, target, opts = {}) {
             words: matches.map((m, i) => posWord(m.text, m.rect, 1000 + i))
           })
         }
-        await csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', {
+        await csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', { storageMode: getStorageManager().getCurrentStrategyType(),
           ocrMatches,
           isDesktop: true,
           screenAvailableSize: { width: screen.availWidth, height: screen.availHeight },

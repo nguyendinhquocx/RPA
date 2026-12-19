@@ -91,6 +91,7 @@ import { isSidePanelWindow } from './common/utils'
 import { getState as getBgState } from './ext/common/global_state'
 import { installGoUivLinkDecorator } from './common/uiv_link'
 import { isDevTestBrowser } from './services/mcp_bridge'
+import { resolveStorageGate, watchGateChanges, escapeToBrowser } from './services/storage/fresh/runtime'
 
 const App = lazy(() => import('./app'));
 const SidepanelApp = lazy(() => import('./sidepanel_app'));
@@ -278,7 +279,7 @@ const restoreEditing = () => {
 // DefaultStorageMode =  StorageStrategyType.XFile
 
 
-const restoreConfig = () => {
+const restoreConfig = (gate) => {
   return storage.get('config')
     .then(config => {
       // Note: an existing install has a previously persisted config; a fresh install has none.
@@ -391,6 +392,18 @@ const restoreConfig = () => {
       cfg.shareUsageStatistics = usageStatisticsDefault(cfg)
       Object.assign(cfg, migrateInvokeConfig(cfg))
 
+      // Proven-empty profile (Firefox fresh, or Chrome before ticket):
+      // apply the fresh UI defaults exactly once here. For a decided
+      // Chrome profile the journal already stored these flags.
+      if (!isExistingInstall && gate && gate.emptyLegacy) {
+        cfg.macroFreshInstall = true
+        cfg.openAiChatTabOnce = true
+        cfg.showTestCaseTab = false
+        cfg.showClassicMacros = false
+        cfg.configBornFresh = true
+      }
+      if (gate && gate.mode) cfg.storageMode = gate.mode
+
       // Migration from the single jsFirstMode checkbox to the pair above.
       // Anyone who had explicitly turned JS-first OFF wanted the classic views,
       // so honour that; ON meant JS only. Runs once — jsFirstMode is dropped
@@ -411,7 +424,22 @@ const restoreConfig = () => {
         : Promise.resolve()
 
       return maybeDefaultBridgeOn.then(() => {
-        store.dispatch(updateConfig(cfg))
+        // Hydrate Redux with the full merged config WITHOUT writing it
+        // back wholesale: persist only the origin diff (missing defaults)
+        // through the config store. Destination keys are journal-owned
+        // and never part of an ordinary patch.
+        store.dispatch(updateConfigFromStorage(cfg))
+        const destinationKeys = new Set(['storageMode', 'macroDir'])
+        const diff = {}
+        for (const key of Object.keys(cfg)) {
+          if (destinationKeys.has(key)) continue
+          const storedValue = config ? config[key] : undefined
+          const changed = typeof cfg[key] === 'object' && cfg[key] !== null
+            ? JSON.stringify(cfg[key]) !== JSON.stringify(storedValue)
+            : cfg[key] !== storedValue
+          if (changed) diff[key] = cfg[key]
+        }
+        if (Object.keys(diff).length) store.dispatch(updateConfig(diff))
         // OPEN-ISSUES 38: shared settings.json / keys.json in the home folder
         // win over this copy when newer (only once the module answers)
         import('@/services/xmodules2/routing').then(r => r.probeXModules2()).then(active => {
@@ -561,6 +589,32 @@ const genPlayerPlayCallback = ({ options,installed}) => {
   }
 
   
+}
+
+// Begin a pinned run session: captures {mode, rootDir, macroDir} for this
+// run only. It never persists storageMode and never holds Web Locks for
+// the run's lifetime — each FS operation re-acquires the gateway's
+// short-lived locks against the pinned snapshot. Release happens only at
+// the run's terminal callback (or outer catch), then base resources
+// reload so the page follows the persisted mode again.
+const beginPinnedRun = (storageMan, mode) => {
+  if (storageMan.getRunSession()) return null
+  const token = `run-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  const session = storageMan.beginRunSession({
+    token,
+    mode,
+    rootDir: mode === StorageStrategyType.XFile ? (getXFile().getCachedConfig().rootDir || undefined) : undefined,
+    macroDir: store.getState().config ? store.getState().config.macroDir : undefined
+  })
+  if (!session) return null
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    storageMan.endRunSession(token)
+    reloadResources().catch(() => {})
+  }
+  return { session, release }
 }
 
 const genOverrideScope = ({ options }) => {
@@ -764,16 +818,25 @@ const bindIpcEvent = () => {
         initFromCommandLineArgs(options)
 
         const storageMan  = getStorageManager()
-        const storageMode = testCase.storageMode || storageMan.getCurrentStrategyType()
+        const baseMode = storageMan.getCurrentStrategyType()
+        const storageMode = testCase.storageMode || baseMode
+        const needChange = storageMode !== baseMode
+        let releaseRun = () => {}
 
+        // Availability first: sanityCheck refreshes the XFile root cache,
+        // so the pinned snapshot captured right after it is accurate.
         storageMan.isStrategyTypeAvailable(storageMode)
         .catch(e => {
           message.error(e.message)
           throw e
         })
         .then(() => {
-          const needChange = storageMan.setCurrentStrategyType(storageMode)
-          store.dispatch(updateConfig({ storageMode }))
+          const pinned = beginPinnedRun(storageMan, storageMode)
+          if (!pinned) {
+            message.error('another run is already active on this page')
+            throw new Error('another run is already active on this page')
+          }
+          releaseRun = pinned.release
           return needChange ? delay(() => reloadResources.onLastReloadFinished(), 100) : undefined
         })
         .then(() => prepareByOptions(options))
@@ -856,6 +919,7 @@ const bindIpcEvent = () => {
               prepareBeforeRun(options)
 
               const callback = genPlayerPlayCallback({ options, installed, version })
+              const finish = (err, reason) => { callback(err, reason); releaseRun() }
 
               store.dispatch(editTestCase(tc.id))
               checkIfSidePanelOpen().then(() => {
@@ -864,10 +928,10 @@ const bindIpcEvent = () => {
 
               return runScript(tc.data.script, { seedVars: genOverrideScope({ options }) })
               .then(({ ok, error }) => {
-                if (ok) return callback(null, Player.C.END_REASON.COMPLETE)
-                if (error === 'Script stopped') return callback(new Error(error), Player.C.END_REASON.MANUAL)
-                return callback(new Error(error || 'Script failed'))
-              }, callback)
+                if (ok) return finish(null, Player.C.END_REASON.COMPLETE)
+                if (error === 'Script stopped') return finish(new Error(error), Player.C.END_REASON.MANUAL)
+                return finish(new Error(error || 'Script failed'))
+              }, finish)
             }
 
             const openTc  = tc.data.commands.find(item => item.cmd.toLowerCase() === 'open')
@@ -875,6 +939,7 @@ const bindIpcEvent = () => {
             prepareBeforeRun(options)
 
             const callback = genPlayerPlayCallback({ options,installed,version })
+            const finish = (err, reason) => { callback(err, reason); releaseRun() }
 
             store.dispatch(editTestCase(tc.id))
             store.dispatch(playerPlay({
@@ -889,9 +954,9 @@ const bindIpcEvent = () => {
               resources:      tc.data.commands,
               postDelay:      state.player.playInterval * 1000,
               overrideScope:  genOverrideScope({ options }),
-              callback:       callback
+              callback:       finish
             }))
-            .finally(callback)
+            .finally(finish)
 
             checkIfSidePanelOpen().then((isOpen) => {
               store.dispatch(updateUI({ sidebarTab: 'Macro' }))
@@ -901,6 +966,7 @@ const bindIpcEvent = () => {
         })
         .catch(e => {
           store.dispatch(addLog('error', e.message))
+          releaseRun()
         })
 
         return true
@@ -919,6 +985,8 @@ const bindIpcEvent = () => {
 
         const storageMode = testSuite.storageMode || StorageStrategyType.Browser
         const storageMan  = getStorageManager()
+        const baseMode = storageMan.getCurrentStrategyType()
+        let releaseRun = () => {}
 
         storageMan.isStrategyTypeAvailable(storageMode)
         .catch(e => {
@@ -926,8 +994,15 @@ const bindIpcEvent = () => {
           throw e
         })
         .then(() => {
-          const needChange = storageMan.setCurrentStrategyType(storageMode)
-          return needChange ? delay(() => {}, 1000) : undefined
+          const pinned = beginPinnedRun(storageMan, storageMode)
+          if (!pinned) {
+            message.error('another run is already active on this page')
+            throw new Error('another run is already active on this page')
+          }
+          releaseRun = pinned.release
+          // Reload the Redux lists from the pinned backend when it differs
+          // from the page's base mode (no persistent mode switch happens).
+          return storageMode !== baseMode ? reloadResources() : undefined
         })
         .then(() => prepareByOptions(options))
         .then(() => {
@@ -993,7 +1068,7 @@ const bindIpcEvent = () => {
                 public: {
                   scope: genOverrideScope({ options })
                 },
-                callback: genPlayerPlayCallback({ options })
+                callback: (...cbArgs) => { genPlayerPlayCallback({ options })(...cbArgs); releaseRun() }
               })
             })
           }
@@ -1002,11 +1077,17 @@ const bindIpcEvent = () => {
             // Note: saved test suites were removed; only folder-based
             // test suites (folder=... in the command line) are supported
             message.error(`Test suites are no longer supported. Use folder=... to play all macros in a folder.`)
+            releaseRun()
             return false
           }
+
+          // Neither folder nor name: nothing will play, so the pinned
+          // session must end here instead of leaking for the page lifetime.
+          releaseRun()
         })
         .catch(e => {
           store.dispatch(addLog('error', e.message))
+          releaseRun()
         })
 
         return true
@@ -1044,15 +1125,23 @@ const bindIpcEvent = () => {
 
         const storageMode = args.storageMode || StorageStrategyType.Browser
         const storageMan  = getStorageManager()
+        const baseMode = storageMan.getCurrentStrategyType()
+        let releaseRun = () => {}
 
         return storageMan.isStrategyTypeAvailable(storageMode)
         .catch(e => {
           message.error(e.message)
+          releaseRun()
           throw e
         })
         .then(() => {
-          const needChange = storageMan.setCurrentStrategyType(storageMode)
-          return needChange ? delay(() => {}, 1000) : undefined
+          const pinned = beginPinnedRun(storageMan, storageMode)
+          if (!pinned) {
+            message.error('another run is already active on this page')
+            throw new Error('another run is already active on this page')
+          }
+          releaseRun = pinned.release
+          return storageMode !== baseMode ? reloadResources() : undefined
         })
         .then(() => prepareByOptions(options))
         .then(() => {
@@ -1085,7 +1174,9 @@ const bindIpcEvent = () => {
               const state = store.getState()
               const openTc = macro.data.commands.find(command => command.cmd.toLowerCase() === 'open')
 
-              store.dispatch(playerPlay({
+              const callback = genPlayerPlayCallback({ options })
+              const finish = (err, reason) => { callback(err, reason); releaseRun() }
+              const playPromise = store.dispatch(playerPlay({
                 macroId: macro.id,
                 title: macro.name,
                 extra: {
@@ -1097,14 +1188,24 @@ const bindIpcEvent = () => {
                 resources:      macro.data.commands,
                 postDelay:      state.player.playInterval * 1000,
                 overrideScope:  genOverrideScope({ options }),
-                callback:       genPlayerPlayCallback({ options })
+                callback:       finish
               }))
+              // playerPlay's promise settles at the run's terminal point.
+              Promise.resolve(playPromise).then(releaseRun, releaseRun)
               return true
           })
           .catch(e => {
             log.error(e.stack)
+            releaseRun()
             throw e
           })
+        })
+        // Terminal catch for the whole import chain: failures before the
+        // inner dispatch (reload/prepare/macros-ready timeout) must also
+        // end the pinned session instead of leaking it for the page life.
+        .catch(e => {
+          releaseRun()
+          throw e
         })
       }
 
@@ -1263,15 +1364,14 @@ const updatePageTitle = (args) => {
 // A fresh install receives the Welcome macros and bundled JS demos. This is
 // safe for a reinstall too: a project-local macro folder may survive while
 // the extension's preinstall_info does not, so startup must only fill gaps.
-function installFreshMacroSet () {
-  return store.dispatch(seedDefaultMacrosIfMissing())
+function installFreshMacroSet (stores) {
+  return store.dispatch(seedDefaultMacrosIfMissing(stores))
 }
 
 // Does "Demo and QA Test Scripts" exist in the CURRENT macro storage? A
 // backend that is not usable (hard-drive mode without a root) counts as "no".
-function demoFolderExists () {
+function demoFolderExists (macroStorage) {
   try {
-    const macroStorage = getStorageManager().getMacroStorage()
     const p = macroStorage.getPathLib()
     return Promise.resolve(macroStorage.directoryExists(p.join(globalConfig.preinstall.macroFolder, PREINSTALL_ROOT_FOLDER)))
     .catch(() => false)
@@ -1284,7 +1384,6 @@ const hasUnmigratedLegacySeedMode = (info, type) =>
   !!(info && (info.seededModes || []).includes(type) &&
     !(info.legacySeededModesMigrated || []).includes(type))
 
-let preinstallInfoWriteQueue = Promise.resolve()
 function updatePreinstallInfo (update) {
   const write = () => storage.get('preinstall_info').then(current =>
     storage.set('preinstall_info', update(current || {}))
@@ -1294,15 +1393,23 @@ function updatePreinstallInfo (update) {
     return locks.request('uivision-preinstall-info', { mode: 'exclusive' }, write)
   }
 
-  // Same-page fallback for older engines without Web Locks.
-  const next = preinstallInfoWriteQueue.then(write, write)
-  preinstallInfoWriteQueue = next.catch(() => undefined)
-  return next
+  // A same-page queue cannot serialize other extension contexts.
+  return Promise.reject(new Error('unsupported-lock'))
 }
 
 function tryPreinstall () {
-  const type = getStorageManager().getCurrentStrategyType()
-  const refresh = type === StorageStrategyType.XFile ? getXFile().getConfig() : Promise.resolve()
+  const manager = getStorageManager()
+  const type = manager.getCurrentStrategyType()
+  // The native host has no exclusive-create primitive; auto-seeding disk can
+  // race a desktop writer and overwrite its data. Browser seeding is unchanged.
+  if (type !== StorageStrategyType.Browser) return Promise.resolve(false)
+  // Pin Browser stores before async work; another page may change the mode.
+  const stores = {
+    macroStorage: manager.getStorageForTarget(StorageTarget.Macro, StorageStrategyType.Browser),
+    csvStorage: manager.getStorageForTarget(StorageTarget.CSV, StorageStrategyType.Browser),
+    visionStorage: manager.getStorageForTarget(StorageTarget.Vision, StorageStrategyType.Browser)
+  }
+  const refresh = Promise.resolve()
   return refresh.then(() => storage.get('preinstall_info'))
   .then(info => {
     const askedVersions = (info && info.askedVersions) || []
@@ -1318,12 +1425,12 @@ function tryPreinstall () {
     // Only the explicit Restore Demo button may reset the demo folder. When an
     // owner deleted that folder, keep honoring that choice on version updates.
     const installOnFresh = !info
-      ? installFreshMacroSet()
+      ? installFreshMacroSet(stores)
       : preserveLegacyChoice
         ? Promise.resolve().then(() => log(`preserving legacy '${type}' demo deletion choice`))
-        : demoFolderExists().then(exists => (
+        : demoFolderExists(stores.macroStorage).then(exists => (
           exists
-            ? store.dispatch(seedDefaultMacrosIfMissing())
+            ? store.dispatch(seedDefaultMacrosIfMissing(stores))
               .then(() => log('missing bundled macros added for demo-set version ' + thisVersion))
             : log('demo folder absent - not recreated for demo-set version ' + thisVersion + ' (Restore Demo Macros brings it back)')
         ))
@@ -1355,6 +1462,8 @@ const macroStoreIdentity = (type, macroStorage) => {
 // to a new project root. Seed by concrete storage path, not just Browser/XFile,
 // and only-if-missing so existing/user-edited files survive either event.
 function ensureStorageModeSeeded (type) {
+  // Never auto-seed XFile, including legacy profiles and newly changed Homes.
+  if (type === StorageStrategyType.XFile) return Promise.resolve()
   if (type !== StorageStrategyType.Browser && type !== StorageStrategyType.XFile) {
     return Promise.resolve()
   }
@@ -1565,7 +1674,7 @@ function init () {
   bindStorageModeChanged()
   initPlayer(store)
   restoreEditing()
-  restoreConfig()
+  // restoreConfig runs exactly once in bootstrap(), after the gate.
   initSaveTestCase()
   initProxyState()
 
@@ -1610,11 +1719,10 @@ function init () {
 }
 
 // getStorageManager is a singleton getter: the FIRST call fixes the storage
-// strategy, and its no-argument fallback is XFile. So reaching init() without
-// having called it here put the whole app into hard-drive mode no matter what
-// the config said — macros written and read somewhere the user never chose.
-// Both paths below therefore configure it, the failure path with the same
-// browser default a fresh config carries.
+// strategy for this page. Bootstrap therefore resolves the storage gate
+// BEFORE any config/XFile/license call; only a gate-ready decision may
+// create the manager, and a blocked gate renders a recovery shell instead
+// of improvising a provisional mode.
 const initStorageManager = (storageMode) => {
   getStorageManager(storageMode || StorageStrategyType.Browser, {
     getConfig: () => store.getState().config,
@@ -1624,17 +1732,53 @@ const initStorageManager = (storageMode) => {
   })
 }
 
-Promise.all([
-  restoreConfig(),
-  getXFile().getConfig(),
-  getLicenseService().getLatestInfo()
-])
-.then(([config, xFileConfig]) => {
-  // Note: This is the first call of getStorageManager
-  initStorageManager(config.storageMode)
-  init()
-}, (e) => {
-  log.warn('startup config failed, falling back to browser storage', e)
-  initStorageManager(StorageStrategyType.Browser)
-  init()
-})
+const renderBlocked = (gate) => {
+  const reason = gate && gate.reason ? gate.reason : 'unresolved'
+  const canEscape = !!(gate && gate.actions && gate.actions.includes('browser-escape'))
+  root.render(
+    <div style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>
+      <h3>Chưa khởi tạo được lưu trữ</h3>
+      <p>Lý do: {reason}</p>
+      <p>Macro và cấu hình chưa được nạp để tránh đọc/ghi nhầm dữ liệu.</p>
+      {canEscape ? (
+        <button onClick={() => { escapeToBrowser().catch(() => {}).then(() => window.location.reload()) }}>
+          Dùng Browser
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+const bootstrap = async () => {
+  let gate
+  try {
+    gate = await resolveStorageGate('document')
+  } catch (e) {
+    gate = { status: 'blocked', reason: e && e.message ? e.message : 'gate-failed' }
+  }
+  if (!gate || gate.status !== 'ready') {
+    log.warn(`storage gate blocked: ${gate && gate.reason}`)
+    renderBlocked(gate || { reason: 'unresolved' })
+    watchGateChanges(() => window.location.reload())
+    return
+  }
+  // Ready pages follow config changes through the existing storage
+  // listener in init(); only blocked shells watch for gate readiness.
+  try {
+    const [config] = await Promise.all([
+      restoreConfig(gate),
+      gate.mode === StorageStrategyType.XFile
+        ? getXFile().initConfigExplicit().catch(() => null).then(() => getXFile().getConfig().catch(() => null))
+        : Promise.resolve(null),
+      getLicenseService().getLatestInfo().catch(() => null)
+    ])
+    // Note: This is the first call of getStorageManager on this page.
+    initStorageManager(gate.mode || (config && config.storageMode))
+    init()
+  } catch (e) {
+    log.warn('startup after gate failed', e)
+    renderBlocked({ status: 'blocked', reason: e && e.message ? e.message : 'startup-failed' })
+  }
+}
+
+bootstrap()

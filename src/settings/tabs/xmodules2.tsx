@@ -28,6 +28,7 @@ import HardDriveHint from './hard_drive_hint'
 import VisualCompatibility from './visual_compatibility'
 import { colorVerdict, colorsCorrected, worstPatch } from '@/services/visual_compatibility/analyze'
 import { getDesktopAppClient, ensureDesktopApp } from '@/services/desktop_app'
+import { saveXFileHome, validateMacroTarget } from '@/services/storage/fresh/runtime'
 import { TEST_SCRIPT as APP_TEST_SCRIPT } from './desktop_app'
 
 type TestResult = { ok: boolean; title: string; detail: string }
@@ -437,38 +438,15 @@ class XModules2Tab extends React.Component<Props, OwnState> {
       return
     }
 
-    getXFile().getConfig().then(previous => {
-      const previousRoot = String((previous && previous.rootDir) || '')
-      const rollback = (error: any) => getXFile().setConfig({ rootDir: previousRoot })
-        .catch(() => false)
-        .then(() => {
-          if (!previousRoot) return undefined
-          return getXModule2API().invoke('set_home_dir', { path: previousRoot }).catch(() => undefined)
-        })
-        .then(() => { throw error })
-
-      return getXFile().setConfig({ rootDir }).then(ok => {
-        if (!ok) throw new Error(t('settings.xmodules2.saveHomeFailed'))
-        return getXFile().sanityCheck()
-      }).then(() => {
-        // Create the shared macro base directory before the panels reload and
-        // run strict preflight; stat on a child of a missing XModule folder is
-        // not a reliable way to distinguish missing from host errors.
-        return getNativeFileSystemAPI().ensureDir({ path: macroDir }).then(ok => {
-          if (!ok) throw new Error(t('settings.xmodules2.saveHomeFailed'))
-        })
-      }).then(() => {
-        // Validate the selected Home directory before changing the shared
-        // native pointer. This must succeed so settings.json and keys.json
-        // follow the same root as the macro files.
-        return getXModule2API().invoke('set_home_dir', { path: rootDir })
-      }).catch(rollback)
-    }).then(() => {
+    // One journal transaction: validate + safe-probe the target, reserve
+    // the home-save journal, call set_home_dir under the storage lock,
+    // then atomically apply rootDir/macroDir/nonce. On uncertain native
+    // outcome the journal stays for recovery (Browser escape), instead of
+    // the old independent writes plus ad-hoc rollback.
+    saveXFileHome(rootDir, macroDir)
+    .then(() => getXFile().getConfig().catch(() => null))
+    .then(() => {
       this.setState({ rootDir, rootDirDirty: false })
-      // macroDir is shared with Ui.Vision for Desktop; both clients now use
-      // <repo-root>/macro. The nonce makes every open panel/IDE reload that
-      // path immediately, even though XFile caches are per-page.
-      this.props.updateConfig({ macroDir, storageReloadNonce: Date.now() })
       message.success(t('settings.xmodules2.savedHome'))
     }).catch((e: any) => {
       message.error(String(e?.message || e))
@@ -735,29 +713,10 @@ class XModules2Tab extends React.Component<Props, OwnState> {
       return
     }
     this.setState({ fileTesting: true, fileTest: null })
-    const api = getXModule2API()
-    const sep = /^[A-Za-z]:\\|\\/.test(dir) ? '\\' : '/'
-    const path = dir.replace(/[\\/]+$/, '') + sep + 'uivision_rw_test.txt'
-    const text = 'Ui.Vision read/write test ' + new Date().toISOString()
-    // ensure the folder exists first (a fresh path from the input above may
-    // not), then check EVERY step — write_all_text answers false on failure
-    // rather than throwing, and an unchecked false made the read report
-    // 'different content' instead of the real problem
-    api.invoke('create_directory', { path: dir })
-      .then((ok: any) => {
-        if (ok === false) throw new Error(t('settings.xmodules2.errCreateFolder', { dir }))
-        return api.invoke('write_all_text', { path, content: text })
-      })
-      .then((ok: any) => {
-        if (ok === false) throw new Error(t('settings.xmodules2.errWrite', { path }))
-        return api.invoke('read_all_text', { path })
-      })
-      .then((read: any) => {
-        const got = typeof read === 'string' ? read : (read && read.content) || ''
-        if (got !== text) throw new Error(t('settings.xmodules2.errReadBack', { preview: String(got).slice(0, 40) }))
-        return api.invoke('delete_file', { path })
-      })
-      .then(() => this.setState({ fileTesting: false, fileTest: { ok: true, title: t('settings.xmodules2.fileOkTitle'), detail: t('settings.xmodules2.fileOkDetail', { path }) } }))
+    // Safe probe with a unique UUID child — never the fixed
+    // uivision_rw_test.txt name, which could be a user's own file.
+    validateMacroTarget(dir, undefined)
+      .then(() => this.setState({ fileTesting: false, fileTest: { ok: true, title: t('settings.xmodules2.fileOkTitle'), detail: t('settings.xmodules2.fileOkDetail', { path: dir }) } }))
       .catch((e: any) => this.setState({ fileTesting: false, fileTest: { ok: false, title: t('settings.xmodules2.fileFailTitle'), detail: String((e && e.message) || e) } }))
   }
 

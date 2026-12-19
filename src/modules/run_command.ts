@@ -2440,7 +2440,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
             curent_cmd != 'visionLimitSearchAreabyTextRelative'
           ) {
             // show overlay on website
-            csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', {
+            csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', { storageMode: getStorageManager().getCurrentStrategyType(),
               ocrMatches,
               isDesktop: isCVTypeForDesktop(vars.get('!CVSCOPE')),
               screenAvailableSize: {
@@ -3060,7 +3060,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
 
                 if (extra && extra.debugVisual) {
                   // show overlay on website
-                  csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', {
+                  csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', { storageMode: getStorageManager().getCurrentStrategyType(),
                     ocrMatches,
                     isDesktop: isCVTypeForDesktop(vars.get('!CVSCOPE')),
                     screenAvailableSize: {
@@ -3294,7 +3294,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                 // show overlay on website
                 let ocrMatches_preview = localStorage.getItem('ocrMatches_preview')
                 ocrMatches = ocrMatches_preview ? JSON.parse(ocrMatches_preview) : ocrMatches
-                csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', {
+                csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', { storageMode: getStorageManager().getCurrentStrategyType(),
                   ocrMatches,
                   isDesktop: isCVTypeForDesktop(vars.get('!CVSCOPE')),
                   screenAvailableSize: {
@@ -3935,7 +3935,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                 // show overlay on website
                 let ocrMatches_preview = localStorage.getItem('ocrMatches_preview')
                 ocrMatches = ocrMatches_preview ? JSON.parse(ocrMatches_preview) : ocrMatches
-                csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', {
+                csIpc.ask('PANEL_HIGHLIGHT_OCR_MATCHES', { storageMode: getStorageManager().getCurrentStrategyType(),
                   ocrMatches,
                   isDesktop: isCVTypeForDesktop(vars.get('!CVSCOPE')),
                   screenAvailableSize: {

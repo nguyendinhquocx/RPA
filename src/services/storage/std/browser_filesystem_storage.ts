@@ -8,6 +8,14 @@ import Ext from '@/common/web_extension'
 import { singletonGetterByKey } from '@/common/ts_utils'
 import { getBrowserFileSystem } from '@/services/storage/common/filesystem_delegate/delegate'
 
+// Serialize full Browser storage mutations, including remove+write, across
+// extension contexts. The filesystem layer uses a separate inner lock.
+const withBrowserStorageMutation = <T>(action: () => Promise<T>): Promise<T> => {
+  const locks = typeof navigator !== 'undefined' && navigator.locks
+  if (!locks || typeof locks.request !== 'function') return Promise.reject(new Error('unsupported-lock'))
+  return locks.request('uivision:browser-storage-mutation:v1', { mode: 'exclusive' }, action)
+}
+
 export type BrowserFileSystemsStandardStorageOptions = StandardStorageOptions & {
   baseDir?: string;
   extensions: string[];
@@ -43,7 +51,7 @@ export class BrowserFileSystemStandardStorage extends StandardStorage implements
     this.shouldKeepExt = shouldKeepExt
 
     // Note: create the folder in which we will store files
-    this.fs.getDirectory(baseDir, true)
+    this.fs.getDirectory(baseDir, true).catch(() => {})
   }
 
   public getLink (filePath: string): Promise<string> {
@@ -162,12 +170,28 @@ export class BrowserFileSystemStandardStorage extends StandardStorage implements
   }
 
   protected __write (filePath: string, content: any): Promise<void> {
-    return this.ensureBaseDir()
-    .then(() => this.remove(filePath))
-    .catch(() => { /* Ignore any error */ })
-    .then(() => this.encode(content, filePath))
-    .then((encodedContent: any) => this.fs.writeFile(this.filePath(filePath, true), encodedContent))
-    .then(() => {})
+    return withBrowserStorageMutation(() => this.ensureBaseDir()
+      // Use the low-level operation here: this.remove would re-acquire the
+      // same non-reentrant Browser storage lock through __removeFile.
+      .then(() => this.fs.removeFile(this.resolvePath(filePath)).catch(() => {}))
+      .then(() => this.encode(content, filePath))
+      .then((encodedContent: any) => this.fs.writeFile(this.filePath(filePath, true), encodedContent))
+      .then(() => {}))
+  }
+
+  // Automatic seed only: the filesystem layer serializes all Browser writes
+  // and reserves this path exclusively before writing any bytes.
+  public writeIfAbsent (filePath: string, content: any, alternatePaths: string[] = []): Promise<boolean> {
+    return withBrowserStorageMutation(() => this.ensureBaseDir()
+      .then(() => this.encode(content, filePath))
+      .then((encodedContent: any) => this.fs.writeFileIfAbsent(this.filePath(filePath, true), encodedContent, alternatePaths.map(p => this.resolvePath(p))))
+      .then(created => {
+        if (created) {
+          this.emitListChanged()
+          this.emitFilesChanged([filePath])
+        }
+        return created
+      }))
   }
 
   protected __overwrite (filePath: string, content: any): Promise<void> {
@@ -175,32 +199,30 @@ export class BrowserFileSystemStandardStorage extends StandardStorage implements
   }
 
   protected __removeFile (filePath: string): Promise<void> {
-    return this.fs.removeFile(this.resolvePath(filePath))
+    return withBrowserStorageMutation(() => this.fs.removeFile(this.resolvePath(filePath)))
   }
 
   protected __removeEmptyDirectory (directoryPath: string): Promise<void> {
-    return this.fs.rmdir(this.dirPath(directoryPath))
+    return withBrowserStorageMutation(() => this.fs.rmdir(this.dirPath(directoryPath)))
   }
 
   protected __moveFile (filePath: string, newPath: string): Promise<void> {
-    return this.fs.moveFile(
+    return withBrowserStorageMutation(() => this.fs.moveFile(
       this.resolvePath(filePath),
       this.filePath(newPath, true)
-    )
-    .then(() => {})
+    ).then(() => {}))
   }
 
   protected __copyFile (filePath: string, newPath: string): Promise<void> {
-    return this.fs.copyFile(
+    return withBrowserStorageMutation(() => this.fs.copyFile(
       this.resolvePath(filePath),
       this.filePath(newPath, true)
-    )
-    .then(() => {})
+    ).then(() => {}))
   }
 
   protected __createDirectory (directoryPath: string): Promise<void> {
-    return this.fs.getDirectory(this.dirPath(directoryPath, true), true)
-    .then(() => {})
+    return withBrowserStorageMutation(() => this.fs.getDirectory(this.dirPath(directoryPath, true), true)
+      .then(() => {}))
   }
 
   public dirPath (dir: string, shouldSanitize: boolean = false) {

@@ -1,5 +1,4 @@
 import EventEmitter from 'eventemitter3'
-import storage from '../../common/storage'
 import { IWithLinkStorage } from './flat/storage'
 import { getBrowserFileSystemStandardStorage } from './std/browser_filesystem_storage'
 import { getNativeFileSystemStandardStorage } from './std/native_filesystem_storage'
@@ -11,6 +10,7 @@ import { blobToDataURL } from '../../common/utils'
 import { StandardStorage, Entry, EntryNode, Content } from './std/standard_storage';
 import path from '@/common/lib/path';
 import { ReadFileType } from '@/common/filesystem'
+import { patchConfig } from './fresh/runtime'
 
 // Warn once per stale macroDir value: the factory runs on every list/read and
 // repeating the warning would drown the panel log.
@@ -50,10 +50,22 @@ export type StorageManagerOptions = {
   getConfig?: () => Record<string, any>;
 }
 
+// Pinned destination for one external run (RUN_TEST_CASE/SUITE/IMPORT).
+// Captured at run start; held in memory only, never persisted. The run
+// does not hold Web Locks for its lifetime — each FS op re-acquires the
+// short-lived gateway locks against this pinned snapshot.
+export type RunStorageSession = {
+  token: string
+  mode: StorageStrategyType
+  rootDir?: string
+  macroDir?: string
+}
+
 export class StorageManager extends EventEmitter implements IStorageManager {
   private strategyType: StorageStrategyType = StorageStrategyType.Nil
   private getMaxMacroCount: ((strategyType: StorageStrategyType) => Promise<number>) = (s) => Promise.resolve(Infinity)
   private getConfig?: () => Record<string, any>;
+  private runSession: RunStorageSession | null = null
 
   constructor (strategyType: StorageStrategyType, extraOptions?: StorageManagerOptions) {
     super()
@@ -66,16 +78,32 @@ export class StorageManager extends EventEmitter implements IStorageManager {
     this.getConfig = extraOptions?.getConfig;
   }
 
+  beginRunSession (session: RunStorageSession): RunStorageSession | null {
+    if (this.runSession) return null
+    this.runSession = session
+    return session
+  }
+
+  endRunSession (token: string): boolean {
+    if (!this.runSession || this.runSession.token !== token) return false
+    this.runSession = null
+    return true
+  }
+
+  getRunSession (): RunStorageSession | null {
+    return this.runSession
+  }
+
   isXFileMode () {
-    return this.strategyType === StorageStrategyType.XFile
+    return this.getCurrentStrategyType() === StorageStrategyType.XFile
   }
 
   isBrowserMode () {
-    return this.strategyType === StorageStrategyType.Browser
+    return this.getCurrentStrategyType() === StorageStrategyType.Browser
   }
 
   getCurrentStrategyType () {
-    return this.strategyType
+    return this.runSession ? this.runSession.mode : this.strategyType
   }
 
   setCurrentStrategyType (type: StorageStrategyType): boolean {
@@ -98,7 +126,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
         return Promise.resolve(true)
 
       case StorageStrategyType.XFile:
-        return getXFile().sanityCheck()
+        return getXFile().sanityCheck(false, { macroDir: this.runSession?.macroDir ?? this.getConfig?.()?.macroDir })
 
       default:
         throw new Error(`type '${type}' is not supported`)
@@ -106,7 +134,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
   }
 
   getStorageForTarget (target: StorageTarget, forceStrategytype?: StorageStrategyType): StandardStorage {
-    switch (forceStrategytype || this.strategyType) {
+    switch (forceStrategytype || this.getCurrentStrategyType()) {
       case StorageStrategyType.Browser: {
         switch (target) {
           case StorageTarget.Macro: {
@@ -179,7 +207,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
       }
 
       case StorageStrategyType.XFile: {
-        const { rootDir } = getXFile().getCachedConfig()
+        const rootDir = this.runSession?.rootDir || getXFile().getCachedConfig().rootDir
         // Without a rootDir every path.join below throws the impenetrable
         // 'Arguments to path.join must be strings' — name the actual problem
         if (!rootDir) {
@@ -197,9 +225,9 @@ export class StorageManager extends EventEmitter implements IStorageManager {
             // Fall back to the legacy <rootDir>/macros folder instead.
             let macroLocation
             try {
-              macroLocation = resolveMacroStorageLocation(rootDir, this.getConfig?.()?.macroDir)
+              macroLocation = resolveMacroStorageLocation(rootDir, this.runSession?.macroDir ?? this.getConfig?.()?.macroDir)
             } catch (e) {
-              const configured = this.getConfig?.()?.macroDir
+              const configured = this.runSession?.macroDir ?? this.getConfig?.()?.macroDir
               macroLocation = legacyMacroStorageLocation(rootDir)
               if (lastMacroDirFallbackWarnedFor !== String(configured || '')) {
                 lastMacroDirFallbackWarnedFor = String(configured || '')
@@ -220,7 +248,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
               extensions: ['json', 'js'],
               shouldKeepExt: false,
               listFilter: (entryNodes: EntryNode[]): Promise<EntryNode[]> => {
-                return this.getMaxMacroCount(this.strategyType)
+                return this.getMaxMacroCount(this.getCurrentStrategyType())
                 .then(maxCount => {
                   return forestSlice(maxCount, entryNodes)
                 })
@@ -328,7 +356,10 @@ function xFileDecodeImage (data: Content, fileName: string, readFileType: ReadFi
 }
 
 export const getStorageManager = singletonGetter((strategyType?: StorageStrategyType, extraOptions?: StorageManagerOptions) => {
-  return new StorageManager(strategyType || StorageStrategyType.XFile, extraOptions)
+  // No implicit XFile default: an ungated first call must never silently
+  // choose hard-drive storage. Gated bootstraps pass the decided mode
+  // explicitly; anything else gets the safe Browser default.
+  return new StorageManager(strategyType || StorageStrategyType.Browser, extraOptions)
 })
 
 // Ask the OTHER extension pages (side panel / IDE window) to reload their
@@ -338,8 +369,5 @@ export const getStorageManager = singletonGetter((strategyType?: StorageStrategy
 // every page through storage.onChanged; the panel pages translate a nonce
 // change into a local ForceReload (bindStorageModeChanged in index.js).
 export const requestCrossPageForceReload = (): Promise<any> => {
-  return storage.get('config').then((config: any) => storage.set('config', {
-    ...(config || {}),
-    storageReloadNonce: Date.now()
-  }))
+  return patchConfig({ storageReloadNonce: Date.now() })
 }

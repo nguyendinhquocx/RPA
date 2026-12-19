@@ -17,7 +17,6 @@ import { polyfillTimeoutFunctions } from '../../services/timeout/cs_timeout'
 import { DevicePixelRatioService } from '../../services/dpr'
 import { ViewportRectService } from '../../services/viewport_rect'
 import config from '../../config';
-import { getState, updateState } from '../common/global_state'
 import  interceptLog from '@/common/intercept_log'
 
 interceptLog()
@@ -688,16 +687,13 @@ const onContextMenu = (e) => {
 
 const onClick = (e) => {
   if (!isValidClick(e.target))  return
-  (async()=>{
-    const allState= await getState();
-    if(allState['curent_cmd'] == "XClickTextRelative" && allState.status!="NORMAL"){
-      const rect = e.target.getBoundingClientRect();
-      getOrcMatchesHighlighter().highlightRelative(rect);
-      updateState(setIn(['curent_cmd'], ''));
-      //e.target.style.border='2px solid #fe1492';
-    }  
-    
-})()
+  // Content scripts cannot read trusted-only storage.session. Ask background
+  // to claim this one highlight atomically; no full state crosses the boundary.
+  Ext.runtime.sendMessage({ type: 'RPA_RELATIVE_CLICK_CLAIM' }).then(result => {
+    if (result && result.ok === true && result.matched === true) {
+      getOrcMatchesHighlighter().highlightRelative(e.target.getBoundingClientRect())
+    }
+  }).catch(oops)
   const targetInfo = inspector.getLocator(e.target, true)
 
   // clickAt is deprecated — recording always emits a plain click

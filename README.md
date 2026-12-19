@@ -118,7 +118,7 @@ Macros can be stored as real files in the project so the sidebar assistant and M
 1. In **Settings → Desktop Automation → Setup**, set **Home directory** to this repository root.
 2. In **Settings → General**, select **Hard Drive** storage. The extension's macro directory is `<repo-root>/macro/`; JavaScript macros are plain `.js` files.
 
-This fork seeds missing bundled Welcome/JavaScript demo macros without overwriting files already in `macro/`. Existing macros in Browser storage and legacy XFile `macros/` folders are not migrated or deleted. If extension settings are reset or the project is opened on another computer, set Home directory to the repository root again and select Hard Drive.
+This fork seeds missing bundled Welcome/JavaScript demo macros without overwriting files already in `macro/`. Existing macros in Browser storage and legacy XFile `macros/` folders are not migrated or deleted. If extension settings are reset or the project is opened on another computer, set Home directory to the repository root again and select Hard Drive. On a fresh Chrome install the fork selects Hard Drive storage automatically once when the native host and home folder probe successfully; when the host is missing it falls back to Browser storage and never flips on its own later.
 
 Runtime data is intentionally sync-client-managed but excluded from Git by `.gitignore` (`macro/`, legacy `macros/`, `settings.json`, `keys.json`, `datasources/`, `images/`, `screenshots/`). Do not force-add these files to the public repository.
 

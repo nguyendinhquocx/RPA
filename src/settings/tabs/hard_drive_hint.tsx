@@ -7,6 +7,7 @@ import { Alert, Button, Modal, message } from 'antd'
 import { t } from '@/i18n'
 import { getStorageManager, StorageStrategyType, StorageTarget, requestCrossPageForceReload } from '@/services/storage'
 import { hostConnectDiagnosisOf } from '@/services/xmodules2/native'
+import { changeStorageMode } from '@/services/storage/fresh/runtime'
 
 // The native host could not be reached: show WHY and what to do (the
 // browser's reason classified by diagnoseHostConnectError) in a dialog —
@@ -89,12 +90,8 @@ export default class HardDriveHint extends React.Component<Props, { busy: boolea
   switchNow = () => {
     const man = getStorageManager()
     this.setState({ busy: true })
-    man.isStrategyTypeAvailable(StorageStrategyType.XFile)
-      .then((ok: boolean) => {
-        if (!ok) throw new Error(t('settings.hdd.errNoStorageShort'))
-        this.props.updateConfig({ storageMode: StorageStrategyType.XFile })
-        return man.setCurrentStrategyType(StorageStrategyType.XFile)
-      })
+    changeStorageMode(StorageStrategyType.XFile)
+      .then(() => man.setCurrentStrategyType(StorageStrategyType.XFile))
       .then(() => {
         message.success(t('settings.hdd.switched'), 4)
         Modal.info({

@@ -21,6 +21,7 @@ export default {
 
   addListener: (fn) => {
     Ext.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return
       const list = Object.keys(changes).map(key => ({ ...changes[key], key }))
       fn(list)
     })

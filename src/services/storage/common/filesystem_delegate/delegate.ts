@@ -5,6 +5,7 @@ const fsFuncs = [
   'list',
   'readFile',
   'writeFile',
+  'writeFileIfAbsent',
   'removeFile',
   'moveFile',
   'copyFile',
@@ -32,15 +33,40 @@ export function getBrowserFileSystem(): IBrowserFileSystem {
   return fs ?? delegateBrowserFileSystemAPI()
 }
 
+// Chrome extension messaging uses JSON serialization; a raw Blob would turn
+// into {}. Encode explicitly and reconstruct it only for write methods.
+const BLOB_WIRE_TYPE = 'uivision-blob-v1'
+async function encodeBlob (blob: any): Promise<any> {
+  if (!(blob instanceof Blob)) throw new Error('browser filesystem write requires a Blob')
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  const chunks: string[] = []
+  for (let i = 0; i < bytes.length; i += 8192) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
+  }
+  return { type: BLOB_WIRE_TYPE, mime: blob.type, data: btoa(chunks.join('')) }
+}
+function decodeBlob (wire: any): Blob {
+  if (!wire || wire.type !== BLOB_WIRE_TYPE || typeof wire.mime !== 'string' || typeof wire.data !== 'string' ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(wire.data)) {
+    throw new Error('invalid browser filesystem Blob transport')
+  }
+  const decoded = atob(wire.data)
+  const bytes = new Uint8Array(decoded.length)
+  for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i)
+  return new Blob([bytes], { type: wire.mime })
+}
+
 export function delegateBrowserFileSystemAPI(): IBrowserFileSystem {
   return fsFuncs.reduce((api, funcName) => {
-    api[funcName] = (...args: any[]) => {
+    api[funcName] = async (...args: any[]) => {
+      const wireArgs = args.slice()
+      if (funcName === 'writeFile' || funcName === 'writeFileIfAbsent') wireArgs[1] = await encodeBlob(args[1])
       return new Promise((resolve, reject) => {
         chrome.runtime.sendMessage(
           {
             type: FS_API,
             method: funcName,
-            args: JSON.stringify(args)
+            args: JSON.stringify(wireArgs)
           } as Payload,
           (response: Response) => {
             // no answer at all (the background side did not run the handler,
@@ -100,6 +126,8 @@ export function handleDelegatedBrowserFileSystemAPI(): void {
 
     try {
       args = JSON.parse(message.args)
+      if (!Array.isArray(args)) throw new Error('invalid filesystem arguments')
+      if (method === 'writeFile' || method === 'writeFileIfAbsent') args[1] = decodeBlob(args[1])
     } catch (e) {
       sendResponse({
         result: "",

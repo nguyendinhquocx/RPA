@@ -3,6 +3,8 @@ import { getNativeFileSystemAPI, SpecialFolder, NativeFileAPI } from '../filesys
 import { singletonGetter } from '../../common/ts_utils'
 import path from '../../common/lib/path'
 import { diagnoseHostConnectError, currentOsKey, HostConnectError } from '../xmodules2/native'
+import { validateMacroTarget, changeStorageMode, PREFERRED_HOME_CANDIDATE } from '../storage/fresh/runtime'
+import storage from '../../common/storage'
 
 export class XFile extends XModule<NativeFileAPI> {
   getName (): string {
@@ -20,14 +22,22 @@ export class XFile extends XModule<NativeFileAPI> {
         const fsAPI = getNativeFileSystemAPI()
 
         return fsAPI.getSpecialFolderPath({ folder: SpecialFolder.UserDesktop })
-        .then(profilePath => {
-          const kantuDir = path.join(profilePath, 'uivision')
+        .then(async profilePath => {
+          // Preferred repo home wins only when it already exists on this
+          // machine (see fresh/runtime); foreign installs keep Desktop.
+          const preferredExists = await fsAPI.directoryExists({ path: PREFERRED_HOME_CANDIDATE }).catch(() => false)
+          const kantuDir = preferredExists ? PREFERRED_HOME_CANDIDATE : path.join(profilePath, 'uivision')
 
           return fsAPI.ensureDir({ path: kantuDir })
-          .then(done => {
-            this.setConfig({
-              rootDir: done ? kantuDir : profilePath
-            })
+          .then(async done => {
+            // Persisting rootDir is a destination change: route it through
+            // the journal transaction (config-store rejects direct rootDir
+            // patches). The current mode is preserved — init only supplies
+            // the missing default root, never switches storage mode.
+            const storedConfig: any = await storage.get('config').catch(() => null)
+            const currentMode = (storedConfig && storedConfig.storageMode) || 'browser'
+            await changeStorageMode(currentMode, { rootDir: done ? kantuDir : profilePath })
+            return this.getConfig()
           })
         })
         .catch(e => {
@@ -41,7 +51,7 @@ export class XFile extends XModule<NativeFileAPI> {
     })
   }
 
-  sanityCheck (simple?: boolean): Promise<boolean> {
+  sanityCheck (simple?: boolean, options?: { macroDir?: string }): Promise<boolean> {
     return Promise.all([
       this.getConfig(),
       this.getAPI().getVersion()
@@ -80,22 +90,11 @@ export class XFile extends XModule<NativeFileAPI> {
         })
       }
 
-      const checkDirectoryWritable = () => {
-        const testDir = path.join(config.rootDir, '__kantu__' + Math.round(Math.random() * 100))
-
-        return api.createDirectory({ path: testDir })
-        .then((created: boolean) => {
-          if (!created) throw new Error()
-          return api.removeDirectory({ path: testDir })
-        })
-        .then((deleted: boolean) => {
-          if (!deleted) throw new Error()
-          return true
-        })
+      const checkDirectoryWritable = () => validateMacroTarget(config.rootDir, options?.macroDir)
+        .then(() => true)
         .catch((e: Error) => {
-          throw new Error(`Directory '${config.rootDir}' is not writable`)
+          throw new Error(`Directory '${config.rootDir}' is not writable: ${e && e.message ? e.message : e}`)
         })
-      }
 
       return checkDirectoryExists()
       .then(checkDirectoryWritable)

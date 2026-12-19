@@ -144,12 +144,15 @@ const fs = (function () {
       .then(({ directoryEntry, fileName }) => {
         return new Promise((resolve, reject) => {
           directoryEntry.getFile(fileName, { create: true }, (fileEntry) => {
-            fileEntry.createWriter(fileWriter => {
-              fileWriter.onwriteend = () => resolve(fileEntry.toURL())
-              fileWriter.onerror    = reject
-
-              fileWriter.write(blob)
-            })
+            try {
+              fileEntry.createWriter(fileWriter => {
+                fileWriter.onwriteend = () => {
+                  try { resolve(fileEntry.toURL()) } catch (e) { reject(e) }
+                }
+                fileWriter.onerror    = reject
+                try { fileWriter.write(blob) } catch (e) { reject(e) }
+              }, reject)
+            } catch (e) { reject(e) }
           }, reject)
         })
       })
@@ -282,38 +285,34 @@ const fs = (function () {
   }
 
   const existsStat = (entryPath) => {
+    // idb.filesystem.js reports {code: 1, name: 'Not found'} on Firefox;
+    // code 1 alone is not sufficient to classify an error as missing.
+    const isNotFound = e => !!e && (e.code === 8 || e.name === 'NotFoundError' || (e.code === 1 && e.name === 'Not found'))
     return getFS()
     .then(fs => {
       return fileLocator(entryPath, fs)
       .then(({ directoryEntry, fileName }) => {
-        const isSomeEntry = (getMethodName) =>  {
-          return new Promise((resolve) => {
-            directoryEntry[getMethodName](
-              fileName,
-              { create: false },
-              (data) => {
-                resolve(true)
-              },
-              () => resolve(false)
-            )
+        const isTypeMismatch = e => !!e && (e.code === 11 || e.code === 9 || e.name === 'TypeMismatchError' || e.name === 'InvalidModificationError')
+        const probe = method => new Promise((resolve, reject) => {
+          directoryEntry[method](fileName, { create: false }, () => resolve('found'), e => {
+            if (isNotFound(e)) return resolve('missing')
+            // The opposite-type lookup may legitimately report type mismatch.
+            if (isTypeMismatch(e)) return resolve('mismatch')
+            reject(e || new Error('filesystem stat failed'))
           })
-        }
+        })
 
-        const pIsFile = isSomeEntry('getFile')
-        const pIsDir  = isSomeEntry('getDirectory')
-
-        return Promise.all([pIsFile, pIsDir])
-        .then(([isFile, isDirectory]) => {
-          return {
-            isFile,
-            isDirectory
-          }
+        return Promise.all([probe('getFile'), probe('getDirectory')])
+        .then(([file, directory]) => {
+          if ((file === 'mismatch' && directory !== 'found') || (directory === 'mismatch' && file !== 'found') ||
+              (file === 'found' && directory === 'found')) throw new Error('inconsistent filesystem stat')
+          return { isFile: file === 'found', isDirectory: directory === 'found' }
         })
       })
     })
     .catch(e => {
       // DOMException.NOT_FOUND_ERR === 8
-      if (e && e.code === 8) {
+      if (isNotFound(e)) {
         return {
           isFile:      false,
           isDirectory: false
@@ -341,20 +340,52 @@ const fs = (function () {
     })
   }
 
+  // Every exported browser filesystem mutation shares this origin-wide lock.
+  // Internal move/copy fallbacks call the unwrapped functions above, avoiding
+  // reentrant acquisition while keeping their whole operation serialized.
+  const withMutationLock = action => {
+    const locks = self.navigator && self.navigator.locks
+    if (!locks || typeof locks.request !== 'function') return Promise.reject(new Error('unsupported-lock'))
+    return locks.request('uivision:browser-fs-mutation:v1', { mode: 'exclusive' }, action)
+  }
+
+  const writeFileIfAbsent = (filePath, blob, alternatePaths = []) => withMutationLock(async () => {
+    if (!Array.isArray(alternatePaths) || alternatePaths.some(p => typeof p !== 'string')) throw new Error('invalid alternate paths')
+    // Check legacy twins and primary path inside the same lock as creation.
+    for (const candidate of [...alternatePaths, filePath]) {
+      const stat = await existsStat(candidate)
+      if (stat.isFile || stat.isDirectory) return false
+    }
+    const fs = await getFS()
+    const { directoryEntry, fileName } = await fileLocator(filePath, fs)
+    return new Promise((resolve, reject) => {
+      directoryEntry.getFile(fileName, { create: true, exclusive: true }, fileEntry => {
+        try {
+          fileEntry.createWriter(writer => {
+            writer.onwriteend = () => resolve(true)
+            writer.onerror = reject
+            try { writer.write(blob) } catch (e) { reject(e) }
+          }, reject)
+        } catch (e) { reject(e) }
+      }, reject)
+    })
+  })
+
   return {
     list,
     readFile,
-    writeFile,
-    removeFile,
-    moveFile,
-    copyFile,
-    getDirectory,
+    writeFile: (...args) => withMutationLock(() => writeFile(...args)),
+    writeFileIfAbsent,
+    removeFile: (...args) => withMutationLock(() => removeFile(...args)),
+    moveFile: (...args) => withMutationLock(() => moveFile(...args)),
+    copyFile: (...args) => withMutationLock(() => copyFile(...args)),
+    getDirectory: (dir, shouldCreate, fs) => shouldCreate ? withMutationLock(() => getDirectory(dir, true, fs)) : getDirectory(dir, false, fs),
     getMetadata,
-    ensureDirectory,
+    ensureDirectory: (...args) => withMutationLock(() => ensureDirectory(...args)),
     exists,
     existsStat,
-    rmdir,
-    rmdirR
+    rmdir: (...args) => withMutationLock(() => rmdir(...args)),
+    rmdirR: (...args) => withMutationLock(() => rmdirR(...args))
   }
 })()
 

@@ -4,6 +4,7 @@ export interface IBrowserFileSystem {
   list: (dir: string) => Promise<Entry[]>;
   readFile: (filePath: string, type: ReadFileType) => Promise<string | ArrayBuffer | null>;
   writeFile: (filePath: string, blob: Blob, size?: number) => Promise<string>;
+  writeFileIfAbsent: (filePath: string, blob: Blob, alternatePaths?: string[]) => Promise<boolean>;
   removeFile: (filePath: string) => Promise<void>;
   moveFile: (sourcePath: string, targetPath: string) => Promise<Entry>;
   copyFile: (sourcePath: string, targetPath: string) => Promise<Entry>;

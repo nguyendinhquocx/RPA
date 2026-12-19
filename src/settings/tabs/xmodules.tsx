@@ -10,7 +10,8 @@ import { t } from '@/i18n'
 import { compose, setIn, updateIn } from '@/common/utils'
 import Ext from '@/common/web_extension'
 import { isMac } from '@/common/ts_utils'
-import { getStorageManager, StorageManagerEvent } from '@/services/storage'
+import { getStorageManager, StorageManagerEvent, StorageStrategyType } from '@/services/storage'
+import { saveXFileHome, changeStorageMode } from '@/services/storage/fresh/runtime'
 import { getXDesktop } from '@/services/xmodules/xdesktop'
 import { getXFile } from '@/services/xmodules/xfile'
 import { getXUserIO } from '@/services/xmodules/x_user_io'
@@ -346,14 +347,22 @@ class XModulesTab extends React.Component<XModulesTabProps, XModulesTabState> {
                         )(this.state)
                       )
 
-                      getXFile().setConfig({ rootDir })
+                      // State only while typing: persisting rootDir per
+                      // keystroke would bypass the Home journal. The
+                      // blur handler below saves transactionally.
                     }}
                     onBlur={() => {
                       if (this.state.xFileRootDirChanged) {
                         this.setState({ xFileRootDirChanged: false })
 
-                        getXFile()
-                          .sanityCheck()
+                        const name = getXFile().getName()
+                        const newRoot = String((((this.state.xModuleData || {})[name] || {}).config || {}).rootDir || '').trim()
+                        const prevRoot = getXFile().getCachedConfig().rootDir
+                        const save = prevRoot
+                          ? saveXFileHome(newRoot, this.props.config.macroDir)
+                          : changeStorageMode(getStorageManager().getCurrentStrategyType() || StorageStrategyType.Browser, { rootDir: newRoot })
+                        save
+                          .then(() => getXFile().getConfig().catch(() => null))
                           .then(
                             () => {
                               this.setState(

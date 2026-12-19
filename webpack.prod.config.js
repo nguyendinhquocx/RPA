@@ -146,8 +146,8 @@ module.exports = {
     new CleanWebpackPlugin(),
     new CopyWebpackPlugin({
       patterns: [
-        { 
-          from: 'extension', 
+        {
+          from: 'extension',
           globOptions: {
             ignore: ['**/*.html', '**/manifest.json']
           },
@@ -189,7 +189,7 @@ module.exports = {
       backgroundFileName: 'background.js',
       createManifestJson: ({ getFilesForEntryPoint }) => {
         if (process.env.BROWSER === 'firefox') {
-          // remove these permissions from firefox because 
+          // remove these permissions from firefox because
           // either because they are unavailable in firefox
           // or they create issues
           manifestJson['permissions'] = manifestJson['permissions'].filter(p => {
@@ -201,7 +201,10 @@ module.exports = {
           manifestJson['browser_specific_settings'] = {
             gecko: {
               id: 'kantu@a9t9.com',
-              strict_min_version: '115.0'			
+              // 128: chrome.storage.session (IPC/background state) requires
+              // Firefox 128; Web Locks requires 123. Older builds gate-fail
+              // closed with no escape hatch, so don't offer them the build.
+              strict_min_version: '128.0'
             }
           }
 
@@ -227,8 +230,8 @@ module.exports = {
           }
 
           delete manifestJson['offline_enabled']
-          delete manifestJson['options_page']    
-              
+          delete manifestJson['options_page']
+
         }
 
         manifestJson['content_scripts'][0]['js']  = getFilesForEntryPoint('content_script')
@@ -254,7 +257,7 @@ module.exports = {
   devtool: 'inline-source-map'
 };
 
-if (process.env.BROWSER !== 'firefox') { 
+if (process.env.BROWSER !== 'firefox') {
   // idb.filesystem.js cannot be used (nor needed) in service worker in Chrome or Edge
   module.exports.plugins = (module.exports.plugins || []).concat([
       new webpack.NormalModuleReplacementPlugin(

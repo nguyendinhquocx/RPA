@@ -11,6 +11,7 @@ import { goUivUrl } from '@/common/uiv_link'
 import { getStorageManager, StorageManagerEvent, StorageStrategyType, requestCrossPageForceReload } from '@/services/storage'
 import { State } from '@/reducers/state'
 import { hostConnectDiagnosisOf } from '@/services/xmodules2/native'
+import { changeStorageMode } from '@/services/storage/fresh/runtime'
 
 interface GeneralTabProps {
   config: { [key: string]: any }
@@ -28,15 +29,10 @@ class GeneralTab extends React.Component<GeneralTabProps> {
   onTryToChangeStorageMode = (storageMode: string) => {
     const man = getStorageManager()
 
-    man.isStrategyTypeAvailable(storageMode)
-      .then((isOk: boolean) => {
-        if (isOk) {
-          this.props.updateConfig({ storageMode })
-          return man.setCurrentStrategyType(storageMode)
-        }
-
-        throw new Error('It should be impossible to get isOk as false')
-      })
+    // Destination changes go through the journal transaction (validates
+    // host/Home/probe for XFile, then atomically applies config+authority).
+    changeStorageMode(storageMode)
+      .then(() => man.setCurrentStrategyType(storageMode))
       .catch((e: Error) => {
         // hard-drive mode needs the FileAccess XModule — explain why the
         // selection snaps back to "in browser" instead of silently reverting

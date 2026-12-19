@@ -2,6 +2,7 @@ import { XModule, XModuleTypes } from './common'
 import { getNativeFileSystemAPI, SpecialFolder, NativeFileAPI } from '../filesystem'
 import { singletonGetter } from '../../common/ts_utils'
 import path from '../../common/lib/path'
+import { validateMacroTarget } from '../storage/fresh/runtime'
 
 export class xLocal extends XModule<NativeFileAPI> {
   getName (): string {
@@ -89,22 +90,11 @@ export class xLocal extends XModule<NativeFileAPI> {
         })
       }
 
-      const checkDirectoryWritable = () => {
-        const testDir = path.join(config.rootDir, '__kantu__' + Math.round(Math.random() * 100))
-
-        return api.createDirectory({ path: testDir })
-        .then((created: boolean) => {
-          if (!created) throw new Error()
-          return api.removeDirectory({ path: testDir })
-        })
-        .then((deleted: boolean) => {
-          if (!deleted) throw new Error()
-          return true
-        })
+      const checkDirectoryWritable = () => validateMacroTarget(config.rootDir, undefined)
+        .then(() => true)
         .catch((e: Error) => {
-          throw new Error(`Directory '${config.rootDir}' is not writable`)
+          throw new Error(`Directory '${config.rootDir}' is not writable: ${e && e.message ? e.message : e}`)
         })
-      }
 
       return checkDirectoryExists()
       .then(checkDirectoryWritable)

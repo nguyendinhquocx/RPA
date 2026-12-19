@@ -10,6 +10,23 @@ import { base64 } from '@/common/base64'
 import { blobToDataURL } from '@/common/utils'
 import semver from 'semver'
 import config from '@/config'
+import { nativeGateway } from '../storage/fresh/runtime'
+
+// Primitive FS methods routed through the NativeFsGateway (storage-state /
+// resource-state locks + pending-marker protocol). Composite helpers
+// (getEntries, ensureDir, readBigFile, compat reads) call these primitives,
+// so each underlying host op is gated exactly once. Non-FS methods
+// (get_version, get_special_folder_path, get_max_file_range, run_process)
+// stay direct: they never touch macro files and must keep working while an
+// XFile marker is pending.
+const GATEWAY_READ_METHODS = new Set([
+  'get_file_system_entries', 'get_directories', 'get_files', 'get_file_system_entry_info',
+  'directory_exists', 'file_exists', 'read_all_text', 'read_all_bytes', 'get_file_size', 'read_file_range'
+])
+const GATEWAY_WRITE_METHODS = new Set([
+  'create_directory', 'remove_directory', 'copy_file', 'move_file', 'delete_file',
+  'write_all_text', 'append_all_text', 'write_all_bytes', 'append_all_bytes'
+])
 
 export type PromiseFunc           = (...args: any[]) => Promise<any>
 export type DumbPromiseFunc<T>    = () => Promise<T>
@@ -114,23 +131,26 @@ const makeFileAPI = (nativeHost: NativeMessagingHost): NativeFileAPI => {
     prev[camel] = (() => {
       const fn = (params: any) => pReady.then(() => {
         pendingRequestCount += 1
-        return nativeHost.invokeAsync(method, params)
+        const run = () => nativeHost.invokeAsync(method, params)
+        const gated = GATEWAY_READ_METHODS.has(method)
+          ? nativeGateway.read(method, params, run)
+          : GATEWAY_WRITE_METHODS.has(method)
+            ? nativeGateway.write(method, params, run)
+            : run()
+        return gated.then(
+          (data) => {
+            pendingRequestCount -= 1
+            return data
+          },
+          e => {
+            pendingRequestCount -= 1
+            // No global auto-reconnect: one failed op must not disconnect
+            // other in-flight requests. Reconnect is explicit (callers
+            // decide when the connection itself is dead).
+            throw e
+          }
+        )
       })
-      .then(
-        (data) => {
-          pendingRequestCount -= 1
-          return data
-        },
-        e => {
-          //pendingRequestCount -= 1 // caused ~10s delay if no xmodule installed
-		  pendingRequestCount = 0
-          // Note: Looks like for now whenever there is an error, you have to reconnect native host
-          // otherwise, all commands return "Disconnected" afterwards
-          const typeSafeAPI = <NativeFileAPI>(<any>api)
-          typeSafeAPI.reconnect().catch(() => {})
-          throw e
-        }
-      )
 
       return fn
     })()

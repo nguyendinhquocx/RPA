@@ -7,6 +7,10 @@ import { getStorageManager, StorageManager } from "../storage";
 
 export type LogServiceParams = {
   waitForStorageManager?: () => Promise<StorageManager>
+  // Resolve a manager for an explicit (pinned-run) mode when the caller
+  // supplies one; background uses this so PANEL_LOG lines from a pinned
+  // run land in the run's backend, not the page's base mode.
+  getStorageManagerByMode?: (mode: string) => Promise<StorageManager>
 }
 
 export class LogService {
@@ -14,6 +18,7 @@ export class LogService {
   private logsDir: string = '';
   private fileName: string = 'log.txt'
   private waitForStorageManager: (() => Promise<StorageManager>) = () => Promise.resolve(getStorageManager())
+  private getStorageManagerByMode?: (mode: string) => Promise<StorageManager>
 
   constructor (params: LogServiceParams = {}) {
     this.check()
@@ -21,6 +26,9 @@ export class LogService {
 
     if (params.waitForStorageManager) {
       this.waitForStorageManager = params.waitForStorageManager
+    }
+    if (params.getStorageManagerByMode) {
+      this.getStorageManagerByMode = params.getStorageManagerByMode
     }
   }
 
@@ -50,12 +58,19 @@ export class LogService {
           path: this.logsDir
         })
       })
+      // Construction-time probe must never surface as an unhandled
+      // rejection (gate-blocked / host-absent SW lifetimes); log() reads
+      // pDirReady as a boolean outcome.
+      .catch(() => false)
 
     return this.pDirReady
   }
 
-  log (str: string): Promise<boolean> {
-    return this.waitForStorageManager()
+  log (str: string, opts?: { storageMode?: string }): Promise<boolean> {
+    const managerPromise = opts && opts.storageMode && this.getStorageManagerByMode
+      ? this.getStorageManagerByMode(opts.storageMode).catch(() => this.waitForStorageManager())
+      : this.waitForStorageManager()
+    return managerPromise
     .then(storageManager => {
       if (!storageManager.isXFileMode()) {
         return false

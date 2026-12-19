@@ -10,6 +10,7 @@ import { openSettings } from '../../ext/common/tab'
 import { StorageManagerEvent, StorageStrategyType, getStorageManager } from '../../services/storage'
 import { t } from '../../i18n'
 import './sidebar.scss'
+import { changeStorageMode } from '../../services/storage/fresh/runtime'
 import SidebarTestCases from './test_cases'
 
 class Sidebar extends React.Component {
@@ -83,16 +84,10 @@ class Sidebar extends React.Component {
 
     const man = getStorageManager()
 
-    man.isStrategyTypeAvailable(storageMode)
-    .then(isOk => {
-      if (isOk) {
-        // Note: it will emit events, so that `index.js` could handle the rest (refresh / reload resources)
-        this.props.updateConfig({ storageMode })
-        return man.setCurrentStrategyType(storageMode)
-      }
-
-      throw new Error('It should be impossible to get isOk as false')
-    })
+    // Journal transaction validates and persists the destination change;
+    // setCurrentStrategyType then emits so index.js reloads resources.
+    changeStorageMode(storageMode)
+    .then(() => man.setCurrentStrategyType(storageMode))
     .catch(e => {
       message.warn(e.message, 8)
 

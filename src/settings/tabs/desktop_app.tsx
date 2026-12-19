@@ -82,11 +82,11 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
   }
 
   // reconcile config with the shared files (file wins when newer) and show the result
-  syncSharedFiles = () => {
+  syncSharedFiles = (explicit: boolean = false) => {
     this.setState({ syncing: true })
     probeXModules2().then(active => {
       if (!active) return { direction: 'none', changed: [], errors: ['Desktop Automation module not connected'], paths: null } as SyncResult
-      return pullSharedSettings(this.props.config, this.props.updateConfig)
+      return pullSharedSettings(this.props.config, this.props.updateConfig, { explicit })
     }).then(sync => this.setState({ sync, syncing: false })).catch(e => this.setState({ syncing: false, sync: { direction: 'none', changed: [], errors: [String(e && e.message || e)], paths: null } }))
   }
 
@@ -215,7 +215,7 @@ class DesktopAppTab extends React.Component<Props, OwnState> {
             {this.state.sync && this.state.sync.paths ? this.state.sync.paths.homeDir : (this.state.xfileRootDir || t('settings.desktopApp.homeNotSet'))}
           </div>
           <div className="row" style={{ marginTop: 6, alignItems: 'center' }}>
-            <Button size="small" loading={this.state.syncing} onClick={this.syncSharedFiles}>{t('settings.desktopApp.syncNow')}</Button>
+            <Button size="small" loading={this.state.syncing} onClick={() => this.syncSharedFiles(true)}>{t('settings.desktopApp.syncNow')}</Button>
             <span className="settings-muted" style={{ marginLeft: 8, fontSize: 12 }}>
               {this.state.sync ? (
                 this.state.sync.errors.length ? this.state.sync.errors.join('; ')

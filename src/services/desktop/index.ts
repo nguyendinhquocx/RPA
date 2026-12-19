@@ -9,6 +9,7 @@ import { imageDataFromUrl } from '../../common/dom_utils'
 import log from '../../common/log'
 import path from '../../common/lib/path'
 import { Point, Rect } from '@/common/types'
+import { nativeGateway } from '../storage/fresh/runtime'
 
 export type PromiseFunc = (...args: any[]) => Promise<any>
 export type APIGroup    = Record<string, PromiseFunc>
@@ -67,13 +68,10 @@ const makeCVAPI = (nativeHost: NativeMessagingHost): NativeCVAPI => {
     const camel = snakeToCamel(method)
     prev[camel] = (() => {
       const fn = (params: any) => pReady.then(() => {
-        return nativeHost.invokeAsync(method, params)
+        const run = () => nativeHost.invokeAsync(method, params)
         .catch(e => {
-          // Note: Looks like for now whenever there is an error, you have to reconnect native host
-          // otherwise, all commands return "Disconnected" afterwards
-          const typeSafeAPI = <NativeCVAPI>(<any>api)
-          typeSafeAPI.reconnect().catch(() => {})
-
+          // No global auto-reconnect on op errors (one failure must not
+          // disconnect unrelated in-flight calls); reconnect is explicit.
           // Note: For now, native host doesn't provide any useful error message if captureDesktop fails
           // but for most cases it's due to directory not exist
           if (camel === 'captureDesktop') {
@@ -86,6 +84,15 @@ const makeCVAPI = (nativeHost: NativeMessagingHost): NativeCVAPI => {
 
           throw e
         })
+        // File-touching CV methods go through the NativeFsGateway; all
+        // other desktop RPCs (capture/search/OCR/input) stay direct.
+        if (method === 'get_file_size' || method === 'read_file_range') {
+          return nativeGateway.read(method, params, run)
+        }
+        if (method === 'capture_desktop' && params && typeof params.path === 'string' && params.path) {
+          return nativeGateway.write(method, { path: params.path }, run)
+        }
+        return run()
       })
       return fn
     })()
