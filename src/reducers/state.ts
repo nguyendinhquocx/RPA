@@ -146,6 +146,12 @@ export type UIConfig = {
   showXFileNotInstalledDialog?: boolean;
   focusArea?: FocusArea;
   isSaving?: boolean;
+  // Pre-added for P2 (AGENTS.md view) and P3 (composer focus) so neither
+  // phase has to edit this file concurrently (SPEC-2026-12-20 P2/P3).
+  agentContextView?: boolean;
+  sidebarTabEpoch?: number;
+  aiChatFocusRequest?: number;
+  aiChatFocusRequestEpoch?: number;
 }
 
 export enum FocusArea {
@@ -242,7 +248,11 @@ export const initialState: State = {
   config: {},
   proxy: null,
   ui: {
-    focusArea: FocusArea.Unknown
+    focusArea: FocusArea.Unknown,
+    agentContextView: false,
+    sidebarTabEpoch: 0,
+    aiChatFocusRequest: 0,
+    aiChatFocusRequestEpoch: 0
   },
   macroQuery: ''
 }
