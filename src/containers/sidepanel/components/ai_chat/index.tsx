@@ -12,7 +12,8 @@ import { ConversationAttachment, ConversationImage, ConversationItem, Sender } f
 import { registerChatForBridge, getChatEventSink } from './bridge_hook'
 import { CallbackRunTracker, type CallbackRunEntry, type CallbackTerminalKind } from './callback_run_tracker'
 import { ATTACH_ACCEPT, ATTACH_MAX_FILES, ATTACH_MAX_TOTAL_TEXT_BYTES, formatSize, ingestDataUrlImage, ingestFile } from './attachments'
-import { buildCanonical, enqueueStorageOp, isQuotaError, readStoredCanonical, writeStoredCanonical, type CanonicalConversation } from './chat_persist'
+import { buildCanonical, isQuotaError, readStoredCanonicalDetailed } from './chat_persist'
+import { getSessionStore } from './session_store'
 import { type HistorySnapshot, type SettledEvent } from '@/services/ai/macro_agent/service'
 
 import { getVarsInstance } from '@/common/variables'
@@ -22,7 +23,7 @@ import { isFreeTierConsentPending } from '@/services/ai/uivision_free_tier'
 import { MacroAgentService } from '@/services/ai/macro_agent/service'
 import { ComputerUseMessageType } from '@/services/ai/computer_use/model'
 import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
-import { Button, Dropdown, Input, message, Modal, Tooltip } from 'antd'
+import { Button, Dropdown, Input, message, Modal, Popconfirm, Tooltip } from 'antd'
 import { t } from '@/i18n'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 // Deep-path imports keep webpack from bundling the whole icon set (tree-shaking
@@ -31,6 +32,8 @@ import { faArrowUp } from '@fortawesome/free-solid-svg-icons/faArrowUp'
 import { faStop } from '@fortawesome/free-solid-svg-icons/faStop'
 import { faPlus } from '@fortawesome/free-solid-svg-icons/faPlus'
 import { openSettings } from '@/ext/common/tab'
+
+const SessionCore: any = require('./session_core')
 
 // Sender names shown in the transcript. The internal keys stay English
 // (they drive className/logic); only the rendered label is localized.
@@ -57,6 +60,18 @@ interface AiChatState {
   // open file-content modal (transcript file chips)
   fileModal: { name: string; content: string; attachId: string } | null
   isHydrated: boolean
+  activeSessionId: string | null
+  activeMeta: any | null
+  sessionPanelOpen: boolean
+  sessionList: any[]
+  sessionListLoading: boolean
+  sessionListHasMore: boolean
+  sessionListError: boolean
+  sessionRenameId: string | null
+  sessionRenameValue: string
+  sessionTransition: boolean
+  restoredPending: boolean
+  persistenceUnavailable: boolean
 }
 
 interface AiChatStateProps {
@@ -251,6 +266,15 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   fileChipFocusReturn: HTMLElement | null = null
   // attachId of the chip whose modal is/was open (focus re-query target)
   fileModalAttachId: string | null = null
+  // Session identity is captured on each run; callbacks must never follow a
+  // later active-session switch. Durable order comes from IndexedDB, not runSeq.
+  activeSessionId: string | null = null
+  activeMeta: any | null = null
+  sessionTransitionReserved: string | null = null
+  sessionSaveTails = new Map<string, Promise<any>>()
+  runCheckpoint = new Map<number, { pendingId: string; order: number; sessionId: string }>()
+  sessionPersistenceWarned = false
+  legacyMigrated = false
 
   constructor(props: AiChatStateProps) {
     super(props)
@@ -268,7 +292,19 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     attachments: [],
     dragOver: false,
     fileModal: null,
-    isHydrated: false
+    isHydrated: false,
+    activeSessionId: null,
+    activeMeta: null,
+    sessionPanelOpen: false,
+    sessionList: [],
+    sessionListLoading: false,
+    sessionListHasMore: false,
+    sessionListError: false,
+    sessionRenameId: null,
+    sessionRenameValue: '',
+    sessionTransition: false,
+    restoredPending: false,
+    persistenceUnavailable: false
   }
 
   // entry point for other parts of the app ("Fix with AI" in the status bar):
@@ -334,69 +370,393 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     }
   }
 
-  // ------------------------------------------------------------ hydrate
+  // ------------------------------------------------------------ sessions + hydrate
+
+  warnPersistenceUnavailable = () => {
+    if (this.sessionPersistenceWarned) return
+    this.sessionPersistenceWarned = true
+    if (this.mounted) message.error(t('aiChat.sessionLoadFailed'))
+  }
+
+  reserveTransition = (kind: string): boolean => {
+    if (!SessionCore.reserveTransition(this, kind)) return false
+    if (this.mounted) this.setState({ sessionTransition: true })
+    return true
+  }
+
+  releaseTransition = (kind: string) => {
+    if (!SessionCore.releaseTransition(this, kind)) return
+    if (this.mounted) this.setState({ sessionTransition: false })
+  }
+
+  enqueueSessionSave = (id: string, operation: () => Promise<any>): Promise<any> => {
+    const previous = this.sessionSaveTails.get(id) || Promise.resolve()
+    const next = previous.catch(() => {}).then(operation)
+    this.sessionSaveTails.set(id, next)
+    next.finally(() => { if (this.sessionSaveTails.get(id) === next) this.sessionSaveTails.delete(id) }).catch(() => {})
+    return next
+  }
+
+  flushCurrentSession = async (): Promise<boolean> => {
+    const id = this.activeSessionId
+    if (!id) return true
+    const tail = this.sessionSaveTails.get(id)
+    if (!tail) return true
+    try { return (await tail) !== false } catch (e) { return false }
+  }
+
+  createActiveSession = async (firstPrompt: string): Promise<string | null> => {
+    if (this.activeSessionId) return this.activeSessionId
+    try {
+      const id = SessionCore.makeSessionId()
+      const providerKey = this.getMacroAgentService().currentSamplingKey()
+      const now = Date.now()
+      const snapshot = this.getMacroAgentService().exportHistorySnapshot()
+      const payload = buildCanonical(snapshot, [])
+      const meta = {
+        id,
+        title: SessionCore.deriveTitle(firstPrompt),
+        createdAt: now,
+        updatedAt: now,
+        lastActiveAt: now,
+        providerKey,
+        originProviderKey: providerKey,
+        status: 'idle',
+        messageCount: 0,
+        orderCounter: 0,
+        lastPayloadOrder: 0
+      }
+      const store = getSessionStore()
+      await store.putSession({ meta, payload })
+      await store.saveState({ activeSessionId: id })
+      this.activeSessionId = id
+      this.activeMeta = meta
+      this.setState({ activeSessionId: id, activeMeta: meta })
+      return id
+    } catch (error) {
+      this.warnPersistenceUnavailable()
+      this.setState({ persistenceUnavailable: true })
+      return null
+    }
+  }
+
+  applyStoredSession = async (record: any) => {
+    const service = this.getMacroAgentService()
+    const payload = record && record.payload
+    const currentKey = service.currentSamplingKey()
+    const mismatch = !!(payload && payload.savedProviderKey && payload.savedProviderKey !== currentKey)
+    service.createNewChat()
+    let items: ConversationItem[] = []
+    if (payload) {
+      const outcome = await service.importHistory(payload, currentKey)
+      if (outcome.status !== 'empty' && Array.isArray(payload.uiItems)) {
+        const images = outcome.images || {}
+        for (const it of payload.uiItems) {
+          if (!it || typeof it.sender !== 'string' || typeof it.message !== 'string') continue
+          const atts: ConversationAttachment[] = (Array.isArray(it.attachments) ? it.attachments : [])
+            .map((a: any, idx: number) => {
+              const img = a && a.kind === 'image' ? images[a.id] : null
+              if (a && a.kind === 'image' && !img) return null
+              return {
+                id: String(a.id || `hydrated_${idx}`),
+                seq: Number(a.seq) || idx,
+                kind: a.kind,
+                name: String(a.name || 'file'),
+                ...(a.size != null ? { size: Number(a.size) } : {}),
+                status: 'ready' as const,
+                ...(img ? { dataUrl: img.dataUrl, width: img.width, height: img.height } : {}),
+                ...(a && typeof a.content === 'string' ? { content: a.content } : {})
+              }
+            })
+            .filter((a: any): a is ConversationAttachment => !!a)
+          items.push({
+            sender: it.sender,
+            message: it.message,
+            historyTurnId: typeof it.historyTurnId === 'number' && Number.isFinite(it.historyTurnId) && it.historyTurnId > 0 ? it.historyTurnId : 1,
+            ...(atts.length ? { attachments: atts } : {})
+          })
+        }
+        if (outcome.toastKey) message.info(t('aiChat.attachHydrateFallback'))
+      }
+    }
+    this.activeSessionId = record && record.meta ? record.meta.id : null
+    this.activeMeta = record && record.meta ? record.meta : null
+    this.committedSnapshot = service.exportHistorySnapshot()
+    this.saveGeneration++
+    if (this.mounted) {
+      await new Promise<void>(resolve => this.setState({
+        conversation: items,
+        aiPromptText: '',
+        attachments: [],
+        fileModal: null,
+        activeSessionId: this.activeSessionId,
+        activeMeta: this.activeMeta,
+        restoredPending: false
+      }, resolve))
+    }
+    if (mismatch) {
+      message.info(t('aiChat.sessionProviderMismatch', {
+        origin: record.meta.originProviderKey || payload.savedProviderKey,
+        current: currentKey
+      }))
+      // importHistory has rebuilt this record into the current provider's
+      // text-only shape. Persist that rebuild, but leave originProviderKey as
+      // the immutable provider identity from session creation.
+      if (this.activeSessionId) {
+        try {
+          const store = getSessionStore()
+          const order = await store.allocateOrder(this.activeSessionId)
+          if (order.ok) {
+            const rebuilt = buildCanonical(service.exportHistorySnapshot(), items)
+            await store.saveSettled({
+              id: this.activeSessionId,
+              payload: rebuilt,
+              metaPatch: { providerKey: rebuilt.savedProviderKey, messageCount: items.length, updatedAt: Date.now(), lastActiveAt: Date.now() },
+              order: order.order
+            })
+            this.activeMeta = await store.getMeta(this.activeSessionId)
+            if (this.mounted) this.setState({ activeMeta: this.activeMeta })
+          }
+        } catch (error) { this.warnPersistenceUnavailable() }
+      }
+    }
+  }
 
   hydrateConversation = async () => {
     try {
-      const stored = await readStoredCanonical()
-      if (stored) {
-        // let importHistory decide (any shape — wrong versions must still
-        // toast the fallback, fallback row 1)
-        const service = this.getMacroAgentService()
-        const outcome = await service.importHistory(stored, service.currentSamplingKey())
-        if (outcome.status !== 'empty' && Array.isArray(stored.uiItems)) {
-          // Only images that passed scheme + real decode validation in
-          // importHistory may be rendered; raw canonical bytes are untrusted.
-          const images = outcome.images || {}
-          const items: ConversationItem[] = []
-          for (const it of stored.uiItems) {
-            if (!it || typeof it.sender !== 'string' || typeof it.message !== 'string') continue
-            // image refs resolve through the canonical images map (dims live
-            // there — never NaN); refs whose image died in validation are
-            // dropped (the fallback toast already told the user)
-            const atts: ConversationAttachment[] = (Array.isArray(it.attachments) ? it.attachments : [])
-              .map((a: any, idx: number) => {
-                const img = a && a.kind === 'image' ? images[a.id] : null
-                if (a && a.kind === 'image' && !img) return null
-                return {
-                  id: String(a.id || `hydrated_${idx}`),
-                  seq: Number(a.seq) || idx,
-                  kind: a.kind,
-                  name: String(a.name || 'file'),
-                  ...(a.size != null ? { size: Number(a.size) } : {}),
-                  status: 'ready' as const,
-                  ...(img ? { dataUrl: img.dataUrl, width: img.width, height: img.height } : {}),
-                  ...(a && typeof a.content === 'string' ? { content: a.content } : {})
-                }
-              })
-              .filter((a: any): a is ConversationAttachment => !!a)
-            items.push({
-              sender: it.sender,
-              message: it.message,
-              historyTurnId: typeof it.historyTurnId === 'number' && Number.isFinite(it.historyTurnId) && it.historyTurnId > 0 ? it.historyTurnId : 1,
-              ...(atts.length ? { attachments: atts } : {})
-            })
+      const store = getSessionStore()
+      const migratedState = await store.migrateLegacyIfNeeded()
+      this.legacyMigrated = !!migratedState.legacyMigrated
+      const page = await store.listSessionsPage({ offset: 0, limit: 50 })
+      const metas = page.items || []
+      const activeId = SessionCore.resolveActiveSessionId(migratedState, metas)
+      if (activeId !== migratedState.activeSessionId) await store.saveState({ activeSessionId: activeId })
+      this.setState({ sessionList: metas, sessionListHasMore: !!page.hasMore })
+      if (activeId) {
+        let record = await store.getRecord(activeId)
+        if (record) {
+          const interrupted = SessionCore.toInterrupted(record.meta)
+          if (interrupted !== record.meta) {
+            await store.updateMeta(activeId, interrupted)
+            record = { ...record, meta: interrupted }
           }
-          if (items.length) this.setState({ conversation: items })
+          await this.applyStoredSession(record)
+        } else {
+          const fallbackId = SessionCore.pickNextActiveId(metas, activeId)
+          const fallback = fallbackId ? await store.getRecord(fallbackId) : null
+          if (fallback) {
+            await store.saveState({ activeSessionId: fallbackId })
+            await this.applyStoredSession(fallback)
+          } else {
+            this.activeSessionId = null
+            this.activeMeta = null
+            await store.saveState({ activeSessionId: null })
+            this.setState({ activeSessionId: null, activeMeta: null, conversation: [] })
+          }
         }
-        // fallback toast applies to EVERY non-clean outcome — including the
-        // terminal row-1 empty (wrong version / unparsable), whose toastKey
-        // used to be swallowed here and left the user without any signal
-        if (outcome.toastKey) {
-          // the only toast key importHistory produces (literal — the i18n
-          // audit verifies literal keys only)
-          message.info(t('aiChat.attachHydrateFallback'))
-        }
+      } else {
+        this.activeSessionId = null
+        this.activeMeta = null
+        const service = this.getMacroAgentService()
+        service.createNewChat()
+        this.committedSnapshot = service.exportHistorySnapshot()
+        this.setState({ activeSessionId: null, activeMeta: null, conversation: [] })
       }
-    } catch (e) {
-      // hydrate must NEVER block sending — an empty chat still works
+    } catch (error) {
+      this.warnPersistenceUnavailable()
+      this.setState({ persistenceUnavailable: true })
+      // IDB unavailable degrades to RAM, but the still-live legacy v3 payload
+      // may be read for continuity. A failed read is never marked migrated.
+      try {
+        const legacy = await readStoredCanonicalDetailed()
+        if (legacy.status === 'ok' && legacy.value) {
+          await this.applyStoredSession({ meta: SessionCore.buildLegacyMeta({ legacy: legacy.value }), payload: legacy.value })
+        } else {
+          this.getMacroAgentService().createNewChat()
+        }
+      } catch (e) { this.getMacroAgentService().createNewChat() }
     }
     this.committedSnapshot = this.getMacroAgentService().exportHistorySnapshot()
     this.hydrated = true
-    if (this.mounted) {
-      await new Promise<void>((resolve) => this.setState({ isHydrated: true }, resolve))
-    }
+    if (this.mounted) await new Promise<void>(resolve => this.setState({ isHydrated: true }, resolve))
     this.resolveReady()
+  }
+
+  loadSessionPage = async (reset = false) => {
+    const offset = reset ? 0 : this.state.sessionList.length
+    this.setState({ sessionListLoading: true, sessionListError: false })
+    try {
+      const page = await getSessionStore().listSessionsPage({ offset, limit: 50 })
+      this.setState(prev => ({
+        sessionList: reset ? page.items : [...prev.sessionList, ...page.items],
+        sessionListHasMore: !!page.hasMore,
+        sessionListLoading: false
+      }))
+    } catch (error) {
+      this.setState({ sessionListLoading: false, sessionListError: true, persistenceUnavailable: true })
+      this.warnPersistenceUnavailable()
+    }
+  }
+
+  openSessionPanel = () => {
+    this.setState({ sessionPanelOpen: true })
+    this.loadSessionPage(true)
+  }
+
+  switchSession = async (id: string) => {
+    if (!this.reserveTransition('switch')) return
+    try {
+      if (this.running || this.activeUiRunSeq != null) {
+        message.warning(t('aiChat.sessionBusy'))
+        return
+      }
+      if (id === this.activeSessionId) {
+        this.setState({ sessionPanelOpen: false })
+        return
+      }
+      if (!(await this.flushCurrentSession())) {
+        message.error(t('aiChat.sessionSaveFailed'))
+        return
+      }
+      const store = getSessionStore()
+      let record = await store.getRecord(id)
+      if (!record) {
+        await this.loadSessionPage(true)
+        return
+      }
+      const interrupted = SessionCore.toInterrupted(record.meta)
+      if (interrupted !== record.meta) {
+        await store.updateMeta(id, interrupted)
+        record = { ...record, meta: interrupted }
+      }
+      await this.applyStoredSession(record)
+      await store.updateMeta(id, { lastActiveAt: Date.now() })
+      await store.saveState({ activeSessionId: id })
+      this.activeMeta = await store.getMeta(id)
+      this.setState({ activeMeta: this.activeMeta, sessionPanelOpen: false })
+    } catch (error) {
+      message.error(t('aiChat.sessionLoadFailed'))
+    } finally {
+      this.releaseTransition('switch')
+    }
+  }
+
+  beginRenameSession = (meta: any) => {
+    this.setState({ sessionRenameId: meta.id, sessionRenameValue: meta.title || '' })
+  }
+
+  cancelRenameSession = () => this.setState({ sessionRenameId: null, sessionRenameValue: '' })
+
+  confirmRenameSession = async () => {
+    const id = this.state.sessionRenameId
+    if (!id || !this.reserveTransition('rename')) return
+    if (this.running || this.activeUiRunSeq != null) {
+      this.releaseTransition('rename')
+      message.warning(t('aiChat.sessionBusy'))
+      return
+    }
+    try {
+      const title = SessionCore.validateTitle(this.state.sessionRenameValue)
+      const meta = await getSessionStore().updateMeta(id, { title, updatedAt: Date.now() })
+      if (!meta) throw new Error('session-not-found')
+      this.setState(prev => ({
+        sessionRenameId: null,
+        sessionRenameValue: '',
+        sessionList: prev.sessionList.map(item => item.id === id ? meta : item),
+        ...(this.activeSessionId === id ? { activeMeta: meta } : {})
+      }))
+      if (this.activeSessionId === id) this.activeMeta = meta
+    } catch (error) {
+      message.error(t('aiChat.sessionRenameInvalid'))
+    } finally {
+      this.releaseTransition('rename')
+    }
+  }
+
+  deleteStoredSession = async (id: string) => {
+    if (this.running || this.activeUiRunSeq != null) {
+      message.warning(t('aiChat.sessionBusy'))
+      return
+    }
+    if (!this.reserveTransition('delete')) return
+    try {
+      if (id === this.activeSessionId && !(await this.flushCurrentSession())) {
+        message.error(t('aiChat.sessionSaveFailed'))
+        return
+      }
+      const store = getSessionStore()
+      const page = await store.listSessionsPage({ offset: 0, limit: 50 })
+      await store.deleteSession(id)
+      const nextId = id === this.activeSessionId ? SessionCore.pickNextActiveId(page.items, id) : this.activeSessionId
+      if (id === this.activeSessionId) {
+        if (nextId) {
+          let next = await store.getRecord(nextId)
+          if (next) {
+            const interrupted = SessionCore.toInterrupted(next.meta)
+            if (interrupted !== next.meta) {
+              await store.updateMeta(nextId, interrupted)
+              next = { ...next, meta: interrupted }
+            }
+            await this.applyStoredSession(next)
+          } else { this.activeSessionId = null; this.activeMeta = null; this.setState({ activeSessionId: null, activeMeta: null, conversation: [] }) }
+        } else {
+          this.activeSessionId = null
+          this.activeMeta = null
+          this.getMacroAgentService().createNewChat()
+          this.committedSnapshot = this.getMacroAgentService().exportHistorySnapshot()
+          this.setState({ activeSessionId: null, activeMeta: null, conversation: [] })
+        }
+        await store.saveState({ activeSessionId: nextId })
+      }
+      await this.loadSessionPage(true)
+    } catch (error) {
+      message.error(t('aiChat.sessionSaveFailed'))
+    } finally {
+      this.releaseTransition('delete')
+    }
+  }
+
+  exportStoredSession = async (id: string, format: 'md' | 'json') => {
+    try {
+      const result = await getSessionStore().exportSession(id, format)
+      message.success(result.kind === 'file'
+        ? t('aiChat.sessionExportSaved', { path: result.path })
+        : t('aiChat.sessionExportDownload', { name: result.filename }))
+    } catch (error) {
+      message.error(t('aiChat.sessionSaveFailed'))
+    }
+  }
+
+  restoreInterruptedPrompt = () => {
+    const pending = this.activeMeta && this.activeMeta.pendingTurn
+    if (!pending || this.state.restoredPending) return
+    const attachments: ConversationAttachment[] = (Array.isArray(pending.attachments) ? pending.attachments : []).map((attachment: any, index: number) => ({
+      ...attachment,
+      id: `restored_${Date.now()}_${index}`,
+      seq: ++this.attachmentSeq,
+      status: 'ready' as const
+    }))
+    this.textAttachmentBytes.clear()
+    for (const attachment of attachments) {
+      if (attachment.kind === 'file' && attachment.size != null) this.textAttachmentBytes.set(attachment.id, attachment.size)
+    }
+    this.setState({ aiPromptText: String(pending.prompt || ''), attachments, restoredPending: true }, () => {
+      const input = document.querySelector('.chat-footer textarea')
+      if (input instanceof HTMLElement) input.focus()
+    })
+  }
+
+  dismissInterruptedPrompt = async () => {
+    const id = this.activeSessionId
+    const pendingId = this.activeMeta && this.activeMeta.pendingTurn && this.activeMeta.pendingTurn.pendingId
+    if (!id || !pendingId) return
+    await SessionCore.dismissPendingTurnIfCurrent({
+      owner: this,
+      store: getSessionStore(),
+      id,
+      pendingId,
+      onError: () => message.error(t('aiChat.sessionSaveFailed'))
+    })
   }
 
   // "Open AI settings" links: settings live on the options page — one
@@ -541,7 +901,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // state — two send() calls in the same tick resolve exactly one winner
     // (setState is batched and would let both through)
     if (!this.hydrated) return 'rejected:loading'
-    if (this.running) return 'rejected:running'
+    if (this.running || this.activeUiRunSeq != null) return 'rejected:running'
     if (text.trim() === '' && readyAtts.length === 0) return 'rejected:empty'
     // pending attachments block sending — their bytes do not exist yet
     if (atts.some((a) => a.status === 'pending')) return 'rejected:pending'
@@ -568,6 +928,38 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       this.addConversation('AI', t('aiChat.consentNeeded'))
       return 'rejected:consent'
     }
+
+    if (!this.reserveTransition('send')) return 'rejected:pending'
+    const nextRunSeq = this.runSeq + 1
+    try {
+      const sessionId = await this.createActiveSession(text)
+      if (sessionId) {
+        const pendingId = SessionCore.makePendingId()
+        const pendingTurn = {
+          pendingId,
+          prompt: text,
+          attachments: SessionCore.capAttachmentsSerialize(readyAtts),
+          startedAt: Date.now()
+        }
+        try {
+          const checkpoint = await getSessionStore().writeCheckpoint({ id: sessionId, pendingTurn })
+          if (checkpoint && checkpoint.ok) {
+            this.runCheckpoint.set(nextRunSeq, { pendingId, order: checkpoint.order, sessionId })
+            this.activeMeta = { ...(this.activeMeta || {}), pendingTurn, status: 'running' }
+            this.setState({ activeMeta: this.activeMeta })
+          } else {
+            this.warnPersistenceUnavailable()
+            this.setState({ persistenceUnavailable: true })
+          }
+        } catch (error) {
+          this.warnPersistenceUnavailable()
+          this.setState({ persistenceUnavailable: true })
+        }
+      }
+    } finally {
+      this.releaseTransition('send')
+    }
+    if (!this.mounted) return 'rejected'
 
     this.running = true
     const runSeq = ++this.runSeq
@@ -635,12 +1027,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   }
 
   stop = () => {
-    // terminal state machine (F1): stopped lands BEFORE the running flags
-    // drop, so a later settle of this runId cannot overwrite it with done.
-    // Emits immediately — persistence of an abandoned run is nobody's news.
-    this.markTerminal(this.activeUiRunSeq, 'stopped')
+    const runSeq = this.activeUiRunSeq
+    this.markTerminal(runSeq, 'stopped')
     this.running = false
     this.setState({ processRunning: false, statusText: '' })
+    if (runSeq != null) this.persistTerminalRun(runSeq).catch(() => {})
   }
 
   // ------------------------------------------------------------ callback run tracking (SPEC-2026-12-07)
@@ -721,198 +1112,212 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // works during a run too: the click means "abandon this run and start
   // fresh" — the service's generation bump silences whatever is still in
   // flight (API response, remaining tool calls)
-  newChat = async () => {
-    if (!this.hydrated) await this.readyPromise
-    if (!this.mounted) return
-    // terminal state machine (F1): stopped lands BEFORE the generation bump /
-    // handle clears, exactly like the Stop button. Emits immediately — an
-    // abandoned run's persistence is nobody's news.
-    this.markTerminal(this.activeUiRunSeq, 'stopped')
-    this.running = false
-    this.activeHistoryTurnId = null
-    this.activeUiRunSeq = null
-    this.turnRunSeq.clear()
-    this.cancelPendingAttachments()
-    this.runSeq++
-    // producer barrier: every pending debounce/settled save captured before
-    // this point is dropped by the generation check before enqueue
-    this.saveGeneration++
+  persistTerminalRun = async (runSeq: number) => {
+    const run = this.runCheckpoint.get(runSeq)
+    const sessionId = run ? run.sessionId : this.activeSessionId
+    if (!sessionId) return false
     const service = this.getMacroAgentService()
-    service.createNewChat()
-    const resetSnapshot = service.exportHistorySnapshot()
-    this.committedSnapshot = resetSnapshot
-    const stateCommitted = new Promise<void>((resolve) => this.setState({
-      conversation: [],
-      processRunning: false,
-      aiPromptText: '',
-      statusText: '',
-      attachments: [],
-      fileModal: null
-    }, resolve))
-    // persist the reset immediately (serial queue — ordered after anything
-    // already enqueued; snapshot AFTER createNewChat is the empty history,
-    // uiItems empty EXPLICITLY — state has not flushed yet in this event)
-    this.commitSave(resetSnapshot, this.saveGeneration, [])
-    await stateCommitted
+    const snapshot = this.committedSnapshot || service.exportHistorySnapshot()
+    const items = this.state.conversation
+    try {
+      return await this.enqueueSessionSave(sessionId, async () => {
+        const store = getSessionStore()
+        let order = run && run.order
+        if (order == null) {
+          const allocated = await store.allocateOrder(sessionId)
+          if (!allocated.ok) return false
+          order = allocated.order
+        }
+        const payload = buildCanonical(snapshot, items)
+        const result = await store.saveSettled({
+          id: sessionId,
+          payload,
+          metaPatch: { updatedAt: Date.now(), lastActiveAt: Date.now(), messageCount: items.length, providerKey: payload.savedProviderKey },
+          ...(run ? { pendingId: run.pendingId } : {}),
+          order
+        })
+        if (run) this.runCheckpoint.delete(runSeq)
+        if (result.ok && this.activeSessionId === sessionId) {
+          this.activeMeta = await store.getMeta(sessionId)
+          this.setState({ activeMeta: this.activeMeta })
+        }
+        return !!result.ok
+      })
+    } catch (error) {
+      this.warnPersistenceUnavailable()
+      return false
+    }
   }
 
-  // wipe only the visible transcript — the agent keeps its session/context
-  // (unlike newChat, which starts a fresh conversation with the model)
+  // A new chat is a new session only when its first message is sent. The old
+  // transcript stays intact; a running checkpoint is terminally settled first.
+  newChat = async () => {
+    if (!this.reserveTransition('new')) return
+    try {
+      if (!this.hydrated) await this.readyPromise
+      if (!this.mounted) return
+      const runSeq = this.activeUiRunSeq
+      if (runSeq != null) {
+        this.markTerminal(runSeq, 'stopped')
+        await this.persistTerminalRun(runSeq)
+      }
+      this.running = false
+      this.activeHistoryTurnId = null
+      this.activeUiRunSeq = null
+      this.turnRunSeq.clear()
+      this.cancelPendingAttachments()
+      this.runSeq++
+      this.saveGeneration++
+      const service = this.getMacroAgentService()
+      service.createNewChat()
+      this.committedSnapshot = service.exportHistorySnapshot()
+      this.activeSessionId = null
+      this.activeMeta = null
+      try { await getSessionStore().saveState({ activeSessionId: null }) } catch (error) { this.warnPersistenceUnavailable() }
+      await new Promise<void>(resolve => this.setState({
+        conversation: [],
+        processRunning: false,
+        aiPromptText: '',
+        statusText: '',
+        attachments: [],
+        fileModal: null,
+        activeSessionId: null,
+        activeMeta: null,
+        restoredPending: false,
+        sessionPanelOpen: false
+      }, resolve))
+    } finally {
+      this.releaseTransition('new')
+    }
+  }
+
+  // Clear only visible rows. While a turn is running, allocate a newer durable
+  // order but deliberately omit pendingId so its checkpoint remains intact.
   clearChat = async () => {
-    if (!this.hydrated) await this.readyPromise
-    if (!this.mounted) return
-    // producer barrier + immediate save of the post-clear canonical: uiItems
-    // empty, serviceMessages kept — reopening shows an empty transcript while
-    // the agent still remembers (documented difference from newChat)
-    this.saveGeneration++
-    const stateCommitted = new Promise<void>((resolve) => this.setState({
-      conversation: [],
-      fileModal: null
-    }, resolve))
-    const service = this.getMacroAgentService()
-    const snapshot = this.activeUiRunSeq == null
-      ? service.exportHistorySnapshot()
-      : (this.committedSnapshot || service.exportHistorySnapshot())
-    if (this.activeUiRunSeq == null) this.committedSnapshot = snapshot
-    this.commitSave(snapshot, this.saveGeneration, [])
-    await stateCommitted
+    if (!this.reserveTransition('clear')) return
+    try {
+      if (!this.hydrated) await this.readyPromise
+      if (!this.mounted) return
+      this.saveGeneration++
+      const stateCommitted = new Promise<void>(resolve => this.setState({ conversation: [], fileModal: null }, resolve))
+      const service = this.getMacroAgentService()
+      const snapshot = this.activeUiRunSeq == null ? service.exportHistorySnapshot() : (this.committedSnapshot || service.exportHistorySnapshot())
+      if (this.activeUiRunSeq == null) this.committedSnapshot = snapshot
+      await stateCommitted
+      await this.commitSave(snapshot, this.saveGeneration, [])
+    } finally {
+      this.releaseTransition('clear')
+    }
   }
 
   // ------------------------------------------------------------ persist
 
-  // snapshot-at-emit consumer: the service already captured the history
-  // synchronously; wait one macrotask so send()'s success/error handlers run
-  // and React commits the turn's LAST items (incl. the catch-path error item),
-  // then save — unless the turn was abandoned (runSeq moved) in between.
   handleSettled = (ev: SettledEvent) => {
     const settledRunSeq = this.turnRunSeq.get(ev.turnId)
     const observeSkippedSave = () => { if (settledRunSeq != null) this.observeSave(settledRunSeq, false) }
     if (!this.mounted) { observeSkippedSave(); return }
-    // The service snapshot is already committed at emit time. Publish it now
-    // so a clearChat racing the React callback can save this exact boundary.
     this.committedSnapshot = ev.snapshot
     const genAtSettle = this.saveGeneration
     setTimeout(() => {
-      // Reset/unmount can invalidate this macrotask before commitSave creates
-      // its observer. Resolve the tracked terminal explicitly or it waits for
-      // a callback that can no longer happen.
-      if (!this.mounted || genAtSettle !== this.saveGeneration) { observeSkippedSave(); return }
-      // A later turn may already be running. Save this event's exact UI prefix,
-      // excluding later in-flight transcript items instead of discarding the
-      // earlier settled snapshot.
-      const committedItems = this.state.conversation.filter((item) => {
+      if (!this.mounted || (genAtSettle !== this.saveGeneration && (settledRunSeq == null || !this.runCheckpoint.has(settledRunSeq)))) { observeSkippedSave(); return }
+      const committedItems = this.state.conversation.filter(item => {
         if (item.historyTurnId != null) return item.historyTurnId <= ev.turnId
         if (item.runSeq != null && settledRunSeq != null) return item.runSeq <= settledRunSeq
         return true
       })
-      this.commitSave(ev.snapshot, genAtSettle, committedItems, settledRunSeq != null ? (ok) => this.observeSave(settledRunSeq, ok) : undefined)
+      this.commitSave(ev.snapshot, genAtSettle, committedItems, settledRunSeq != null ? ok => this.observeSave(settledRunSeq, ok) : undefined, settledRunSeq).catch(() => {})
     }, 0)
   }
 
-  // the ONLY enqueue path. gen must match the CURRENT producer generation
-  // (checked again inside the queued op — a reset enqueues after us).
-  // In-flight turn items are EXCLUDED from the snapshot merge (B1a): a
-  // message the model may not remember yet never survives a panel close.
-  // saveObserver fires exactly once: after the write settles, or with false if
-  // a reset/unmount supersedes the queued op. Callback delivery must never wait
-  // forever for persistence work that was intentionally skipped.
-  commitSave = (snapshot: HistorySnapshot, gen: number, uiItemsOverride?: ConversationItem[], saveObserver?: (ok: boolean) => void) => {
+  commitSave = (
+    snapshot: HistorySnapshot,
+    gen: number,
+    uiItemsOverride?: ConversationItem[],
+    saveObserver?: (ok: boolean) => void,
+    settledRunSeq?: number,
+    quotaAttempt = 0
+  ): Promise<boolean> => {
     let saveObserverCalled = false
     const notifySave = (ok: boolean) => {
       if (!saveObserver || saveObserverCalled) return
       saveObserverCalled = true
       saveObserver(ok)
     }
-    // A stale/unmounted save must still release an awaiting callback. A later
-    // reset owns persistence; this run reports save_failed rather than hanging.
-    if (!this.mounted || gen !== this.saveGeneration) { notifySave(false); return }
-    // uiItemsOverride: newChat/clearChat call this INSIDE a React event —
-    // this.state.conversation is still the PRE-RESET array until the batch
-    // flushes, so the reset passes its own empty list explicitly
+    const run = settledRunSeq != null ? this.runCheckpoint.get(settledRunSeq) : null
+    if (!this.mounted || (gen !== this.saveGeneration && !run)) { notifySave(false); return Promise.resolve(false) }
+    const sessionId = run ? run.sessionId : this.activeSessionId
+    if (!sessionId) { notifySave(false); return Promise.resolve(false) }
     const items = uiItemsOverride != null
       ? uiItemsOverride
       : this.activeUiRunSeq != null
-        ? this.state.conversation.filter((it) => it.runSeq == null || it.runSeq !== this.activeUiRunSeq)
+        ? this.state.conversation.filter(item => item.runSeq == null || item.runSeq !== this.activeUiRunSeq)
         : this.state.conversation
-    const canonical = buildCanonical(snapshot, items)
-    enqueueStorageOp(async () => {
-      let ok = false
-      try {
-        if (gen !== this.saveGeneration) return // reset raced us — notify in finally, reset's save follows
-        await writeStoredCanonical(canonical)
-        ok = true
-      } catch (e) {
-        if (isQuotaError(e)) {
-          this.quotaTrimAndRetry(gen, 1)
-        } else {
-          // storage error (not quota) — keep attachments, do not trim in vain
-          message.error(t('aiChat.attachSaveFailed'))
-        }
-      } finally {
-        notifySave(ok)
+    const payload = buildCanonical(snapshot, items)
+    const save = this.enqueueSessionSave(sessionId, async () => {
+      if (gen !== this.saveGeneration && !(settledRunSeq != null && this.runCheckpoint.has(settledRunSeq))) return { ok: false, skipped: true }
+      const store = getSessionStore()
+      let order = run && run.order
+      if (order == null) {
+        const allocated = await store.allocateOrder(sessionId)
+        if (!allocated.ok) return { ok: false, deleted: true }
+        order = allocated.order
       }
-    }).catch(() => { notifySave(false) })
+      const result = await store.saveSettled({
+        id: sessionId,
+        payload,
+        metaPatch: { updatedAt: Date.now(), lastActiveAt: Date.now(), messageCount: items.length, providerKey: payload.savedProviderKey },
+        ...(run ? { pendingId: run.pendingId } : {}),
+        order
+      })
+      return result
+    })
+    return save.then(async result => {
+      const ok = !!(result && result.ok)
+      if (settledRunSeq != null && run) this.runCheckpoint.delete(settledRunSeq)
+      if (ok && this.activeSessionId === sessionId) {
+        try {
+          this.activeMeta = await getSessionStore().getMeta(sessionId)
+          if (this.mounted) this.setState({ activeMeta: this.activeMeta })
+        } catch (e) { /* payload save already committed */ }
+      }
+      notifySave(ok)
+      if (!ok && result && result.deleted) message.error(t('aiChat.sessionSaveFailed'))
+      return ok
+    }).catch(error => {
+      if (isQuotaError(error) && quotaAttempt < 2 && this.quotaTrimAndRetry(gen, quotaAttempt + 1, saveObserver, settledRunSeq)) return false
+      this.warnPersistenceUnavailable()
+      this.setState({ persistenceUnavailable: true })
+      notifySave(false)
+      throw error
+    })
   }
 
-  // Quota fallback: level 1 — trim user-attached images one by one (oldest
-  // first; service + uiItems stay in sync via the attachId); level 2 — drop
-  // whole oldest turns; then retry ≤2. Exhausted → keep in RAM + toast,
-  // NEVER claim persistence.
-  quotaTrimAndRetry = (gen: number, attempt: number) => {
-    if (!this.mounted || gen !== this.saveGeneration) return
-    // Never mutate live provider history while a turn is still producing it.
-    // (the save_failed flag is owned by observeSave, not set here)
-    if (this.activeUiRunSeq != null) {
-      message.error(t('aiChat.attachSaveFailed'))
-      return
-    }
-    if (attempt > 2) {
-      message.error(t('aiChat.attachSaveFailed'))
-      return
-    }
+  // Quota fallback retains the old bounded strategy: trim the oldest image,
+  // then whole turns, and retry the same session save at most twice.
+  quotaTrimAndRetry = (gen: number, attempt: number, saveObserver?: (ok: boolean) => void, settledRunSeq?: number): boolean => {
+    if (!this.mounted || gen !== this.saveGeneration || this.activeUiRunSeq != null || attempt > 2) return false
     const service = this.getMacroAgentService()
     const trimmedId = service.trimOldestAttachment()
     if (trimmedId) {
-      // sync the visible transcript: drop that attachment's chips/refs
-      this.setState((prev) => ({
-        conversation: prev.conversation.map((it) => {
-          if (!it.attachments) return it
-          const kept = it.attachments.filter((a) => a.id !== trimmedId)
-          return kept.length === it.attachments.length ? it : { ...it, attachments: kept }
-        })
-      }))
+      this.setState(prev => ({ conversation: prev.conversation.map(item => {
+        if (!item.attachments) return item
+        const kept = item.attachments.filter(attachment => attachment.id !== trimmedId)
+        return kept.length === item.attachments.length ? item : { ...item, attachments: kept }
+      }) }))
       message.info(t('aiChat.attachQuotaTrimmed'))
     } else {
-      // no attachments left — level 2: drop the OLDEST WHOLE service turn,
-      // then remove only UI rows carrying the same persisted turn identity.
       const droppedTurnId = service.trimOldestTurnRange()
-      if (droppedTurnId == null) {
-        message.error(t('aiChat.attachSaveFailed'))
-        return
-      }
-      this.setState((prev) => ({
-        conversation: prev.conversation.filter((it) => it.historyTurnId !== droppedTurnId)
-      }))
+      if (droppedTurnId == null) return false
+      this.setState(prev => ({ conversation: prev.conversation.filter(item => item.historyTurnId !== droppedTurnId) }))
       message.info(t('aiChat.attachQuotaTrimmed'))
     }
-    // retry the save with the freshly trimmed live state
-    const retry = () => {
-      if (!this.mounted) return
-      if (gen !== this.saveGeneration) return
+    setTimeout(() => {
+      if (!this.mounted || gen !== this.saveGeneration) { if (saveObserver) saveObserver(false); return }
       const snapshot = service.exportHistorySnapshot()
       this.committedSnapshot = snapshot
-      const canonical = buildCanonical(snapshot, this.state.conversation)
-      enqueueStorageOp(async () => {
-        if (gen !== this.saveGeneration) return
-        try {
-          await writeStoredCanonical(canonical)
-        } catch (e) {
-          if (isQuotaError(e)) this.quotaTrimAndRetry(gen, attempt + 1)
-          else message.error(t('aiChat.attachSaveFailed'))
-        }
-      }).catch(() => {})
-    }
-    setTimeout(retry, 0)
+      this.commitSave(snapshot, gen, this.state.conversation, saveObserver, settledRunSeq, attempt).catch(() => {})
+    }, 0)
+    return true
   }
 
   // ------------------------------------------------------------ attachments
@@ -1059,7 +1464,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   }
 
   canSendNow = (): boolean => {
-    if (!this.hydrated || this.running) return false
+    if (!this.hydrated || this.running || this.activeUiRunSeq != null || !!this.sessionTransitionReserved) return false
     const atts = this.state.attachments
     if (atts.some((a) => a.status === 'pending')) return false
     return this.state.aiPromptText.trim() !== '' || atts.some((a) => a.status === 'ready')
@@ -1231,10 +1636,108 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.fileModalAttachId = null
   }
 
+  renderSessionPanel = () => {
+    const busy = this.state.processRunning || this.state.sessionTransition
+    return (
+      <>
+        <Modal
+          open={this.state.sessionPanelOpen}
+          title={t('aiChat.sessionListTitle')}
+          footer={null}
+          width={520}
+          onCancel={() => this.setState({ sessionPanelOpen: false })}
+          destroyOnClose={false}
+        >
+          <div className="ai-session-panel">
+            <Button type="primary" disabled={busy} onClick={this.newChat}>{t('aiChat.sessionNew')}</Button>
+            {this.state.sessionListLoading && this.state.sessionList.length === 0 ? <p>{t('common.loading')}</p> : null}
+            {this.state.sessionListError ? (
+              <div className="ai-session-error" role="alert">
+                <span>{t('aiChat.sessionLoadFailed')}</span>
+                <Button size="small" onClick={() => this.loadSessionPage(true)}>{t('aiChat.sessionRetry')}</Button>
+              </div>
+            ) : null}
+            {!this.state.sessionListLoading && !this.state.sessionListError && this.state.sessionList.length === 0 ? <p>{t('aiChat.sessionEmpty')}</p> : null}
+            <div className="ai-session-list">
+              {this.state.sessionList.map((meta: any) => {
+                const isActive = meta.id === this.activeSessionId
+                return (
+                  <div className={`ai-session-row${isActive ? ' active' : ''}`} key={meta.id}>
+                    <button
+                      type="button"
+                      className="ai-session-select"
+                      title={meta.title}
+                      aria-label={`${meta.title}${isActive ? `, ${t('aiChat.sessionCurrent')}` : ''}`}
+                      disabled={busy || isActive}
+                      onClick={() => this.switchSession(meta.id)}
+                    >
+                      <span className="ai-session-title">{meta.title || t('aiChat.sessionUntitled')}</span>
+                      <span className="ai-session-meta">{meta.status === 'interrupted' ? t('aiChat.sessionInterrupted') : new Date(meta.updatedAt || meta.createdAt || 0).toLocaleString()}</span>
+                    </button>
+                    <div className="ai-session-actions">
+                      <Button size="small" aria-label={t('aiChat.sessionRenameAria', { title: meta.title })} disabled={busy} onClick={() => this.beginRenameSession(meta)}>{t('aiChat.sessionRename')}</Button>
+                      <Button size="small" aria-label={t('aiChat.sessionExportMdAria', { title: meta.title })} onClick={() => this.exportStoredSession(meta.id, 'md')}>{t('aiChat.sessionExportMd')}</Button>
+                      <Button size="small" aria-label={t('aiChat.sessionExportJsonAria', { title: meta.title })} onClick={() => this.exportStoredSession(meta.id, 'json')}>{t('aiChat.sessionExportJson')}</Button>
+                      <Popconfirm
+                        title={t('aiChat.sessionDeleteConfirm')}
+                        okText={t('aiChat.sessionDeleteConfirmOk')}
+                        cancelText={t('aiChat.sessionDeleteConfirmCancel')}
+                        onConfirm={() => this.deleteStoredSession(meta.id)}
+                        disabled={busy}
+                      >
+                        <Button size="small" danger disabled={busy} aria-label={t('aiChat.sessionDeleteAria', { title: meta.title })}>{t('aiChat.sessionDelete')}</Button>
+                      </Popconfirm>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            {this.state.sessionListHasMore ? (
+              <Button className="ai-session-load-more" loading={this.state.sessionListLoading} onClick={() => this.loadSessionPage(false)}>{t('aiChat.sessionLoadMore')}</Button>
+            ) : null}
+          </div>
+        </Modal>
+        <Modal
+          open={!!this.state.sessionRenameId}
+          title={t('aiChat.sessionRenamePrompt')}
+          okText={t('common.save')}
+          cancelText={t('common.cancel')}
+          onOk={this.confirmRenameSession}
+          onCancel={this.cancelRenameSession}
+          confirmLoading={this.state.sessionTransition}
+          destroyOnClose={false}
+        >
+          <Input
+            autoFocus
+            maxLength={120}
+            value={this.state.sessionRenameValue}
+            onChange={event => this.setState({ sessionRenameValue: event.target.value })}
+            onPressEnter={this.confirmRenameSession}
+            aria-label={t('aiChat.sessionRenamePrompt')}
+          />
+        </Modal>
+      </>
+    )
+  }
+
   render() {
+    const pendingTurn = this.state.activeMeta && this.state.activeMeta.pendingTurn
+    const showInterrupted = this.state.activeMeta && this.state.activeMeta.status === 'interrupted' && pendingTurn
     return (
       <>
         <div className="ai-chat">
+          <div className="ai-session-bar">
+            <button
+              type="button"
+              className="ai-session-bar-button"
+              aria-label={t('aiChat.sessionBarAria', { title: this.state.activeMeta ? this.state.activeMeta.title : t('aiChat.sessionUntitled') })}
+              title={this.state.activeMeta ? this.state.activeMeta.title : t('aiChat.sessionUntitled')}
+              onClick={this.openSessionPanel}
+            >
+              <span className="ai-session-bar-title">{this.state.activeMeta ? this.state.activeMeta.title : t('aiChat.sessionUntitled')}</span>
+            </button>
+            {this.state.sessionTransition ? <span className="ai-session-transition" role="status">{t('common.loading')}</span> : null}
+          </div>
           <div ref={this.conversationRef} className="ai-conversation" onScroll={this.onConversationScroll}>
             {(this.state.debugProviderChoice || isFreeTierConsentPending(this.props.config))
               ? this.renderProviderChoice()
@@ -1357,6 +1860,15 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               )
             })}
           </div>
+          {showInterrupted ? (
+            <div className="ai-session-interrupted" role="status">
+              <span>{t('aiChat.sessionInterrupted')}</span>
+              <Button size="small" disabled={this.state.restoredPending} onClick={this.restoreInterruptedPrompt}>
+                {this.state.restoredPending ? t('aiChat.sessionRestored') : t('aiChat.sessionRestorePrompt')}
+              </Button>
+              <Button size="small" onClick={this.dismissInterruptedPrompt}>{t('aiChat.sessionDismissPending')}</Button>
+            </div>
+          ) : null}
           {this.state.processRunning ? (
             <div className="ai-status-bar">
               <span className="ai-status-spinner" />
@@ -1481,6 +1993,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             )}
           </div>
         </div>
+        {this.renderSessionPanel()}
         <Modal
           open={!!this.state.fileModal}
           title={this.state.fileModal ? this.state.fileModal.name : ''}

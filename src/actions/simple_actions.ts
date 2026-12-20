@@ -5,6 +5,7 @@ import scrollIntoView from 'scroll-into-view-if-needed'
 import { objMap, until, pathsInNodeList, addInBetween, setIn, ancestorsInNodesList, updateIn, safeUpdateIn, normalizeHtmlId, flatternTree, flatten, findNodeInTree, findNodeInForest, nodeByOffset, getExtName, resolvePath, clone } from '@/common/ts_utils'
 import { EntryNode, StandardStorage } from '@/services/storage/std/standard_storage'
 import { getStorageManager, StorageStrategyType, StorageManagerEvent } from '@/services/storage'
+import { withMacroFileLock } from '@/services/storage/macro_file_lock'
 import { t } from '@/i18n'
 import { compose } from '@/common/ts_utils'
 import { prompt } from '@/components/prompt'
@@ -445,7 +446,7 @@ export const ActionFactories = {
       const finalNewName  = isScriptMacro && !/\.js$/i.test(newName) ? `${newName}.js` : newName
       const newPath   = macroStorage.filePath(path.join(path.dirname(fullPath), sanitizeFileName(finalNewName)))
 
-      return macroStorage.fileExists(fullPath)
+      return withMacroFileLock(() => macroStorage.fileExists(fullPath)
       .then(exists => {
         if (!exists) {
           throw new Error(`No macro found with id '${fullPath}'!`)
@@ -491,7 +492,7 @@ export const ActionFactories = {
             message: 'Macro renamed'
           })
         })
-      })
+      }))
     })
   },
   duplicateTestCase: (name: string) => (macro: EntryNode) => {

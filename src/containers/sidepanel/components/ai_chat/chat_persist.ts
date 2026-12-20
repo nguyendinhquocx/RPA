@@ -98,15 +98,23 @@ export const buildCanonical = (snapshot: HistorySnapshot, uiItems: ConversationI
   }
 }
 
-export const readStoredCanonical = async (): Promise<any | null> => {
+export const readStoredCanonicalDetailed = async (): Promise<{ status: 'ok'; value: any | null } | { status: 'error'; error: any }> => {
   const area = sessionArea()
-  if (!area) return null
+  if (!area) return { status: 'error', error: Object.assign(new Error('storage.session unavailable'), { name: 'StorageUnavailable' }) }
   try {
     const stored = await Promise.resolve(area.get(AI_CHAT_STORAGE_KEY))
-    return (stored && stored[AI_CHAT_STORAGE_KEY]) || null
-  } catch (e) {
-    return null
+    return { status: 'ok', value: (stored && stored[AI_CHAT_STORAGE_KEY]) || null }
+  } catch (error) {
+    return { status: 'error', error }
   }
+}
+
+// Compatibility wrapper for the original single-conversation hydrate path.
+// Session migration uses the detailed result so a transient read failure is
+// not confused with a confirmed empty storage slot.
+export const readStoredCanonical = async (): Promise<any | null> => {
+  const result = await readStoredCanonicalDetailed()
+  return result.status === 'ok' ? result.value : null
 }
 
 export const writeStoredCanonical = async (canonical: CanonicalConversation): Promise<void> => {

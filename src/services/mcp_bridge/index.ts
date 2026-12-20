@@ -1240,12 +1240,24 @@ class McpBridgeClient {
         isError: true
       }
     }
-    await store.dispatch(act.removeTestCase(node.fullPath) as any)
+    // Resolve the exact physical file first, then use the same revision-guarded
+    // Trash path as the sidebar's macro file tools. A logical path can be
+    // ambiguous on XFile when a legacy .js.json sits beside a plain .js file.
+    const target = node.relativePath ? { id: node.relativePath } : { path: displayName }
+    const tools = this.getTools()
+    const read = await tools.execute('read_macro_file', target)
+    if (read.isError) return { text: read.text, isError: true }
+    let snapshot: any
+    try { snapshot = JSON.parse(read.text) } catch (e) { return { text: 'Error: could not parse the macro revision returned by read_macro_file.', isError: true } }
+    const removed = await tools.execute('delete_macro_file', { ...target, expectedRevision: snapshot.revision })
+    if (removed.isError) return { text: removed.text, isError: true }
+    let receipt: any
+    try { receipt = JSON.parse(removed.text) } catch (e) { return { text: 'Error: the macro was moved but the Trash receipt could not be parsed.', isError: true } }
     if (this.normId(this.lastTouchedMacroId) === this.normId(node.fullPath)) {
       this.lastTouchedMacroId = null
     }
-    this.log(`Deleted "${displayName}"`)
-    return { text: `Deleted "${displayName}" from the "AI Generated" folder.` }
+    this.log(`Deleted "${displayName}" to Trash (${receipt.trashId})`)
+    return { text: `Deleted "${displayName}" from the "AI Generated" folder. It was moved to recoverable Trash (id: ${receipt.trashId}).` }
   }
 }
 

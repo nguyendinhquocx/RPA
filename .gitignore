@@ -32,6 +32,8 @@ vendor/
 /images/**
 /screenshots/**
 /logs/**
+/exports/**
+/.rpa-trash/**
 /settings.json
 /keys.json
 

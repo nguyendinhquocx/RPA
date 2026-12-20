@@ -7,6 +7,68 @@
   display: flex;
   flex-direction: column;
 
+  .ai-session-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 4px 12px 0;
+
+    .ai-session-bar-button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      max-width: 100%;
+      min-height: 34px;
+      padding: 4px 8px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: #333;
+      text-align: left;
+      cursor: pointer;
+
+      &:hover { background: #f0f0f0; }
+      &:focus-visible { outline: 2px solid #999; outline-offset: 1px; }
+    }
+
+    .ai-session-bar-title {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .ai-session-transition {
+      min-width: 0;
+      overflow: hidden;
+      color: #666;
+      font-size: 11px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .ai-session-interrupted {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 12px 8px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    background: #f6f6f6;
+    color: #333;
+    font-size: 12px;
+
+    .ant-btn { min-height: 32px; }
+  }
+
   .ai-conversation {
     flex: 1;
     min-height: 0;
@@ -492,6 +554,74 @@
       height: 13px;
     }
   }
+}
+
+.ai-session-panel {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+
+  > .ant-btn { margin-bottom: 10px; }
+
+  .ai-session-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: min(55vh, 420px);
+    overflow-y: auto;
+  }
+
+  .ai-session-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 6px;
+    border-radius: 8px;
+    background: #f6f6f6;
+
+    &.active { background: #f0f0f0; }
+  }
+
+  .ai-session-select {
+    flex: 1 1 120px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 6px;
+    border: 0;
+    background: transparent;
+    color: #111;
+    text-align: left;
+    cursor: pointer;
+
+    &:focus-visible { outline: 2px solid #999; outline-offset: 1px; }
+  }
+
+  .ai-session-title {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .ai-session-meta { color: #666; font-size: 10px; }
+
+  .ai-session-actions {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+
+    .ant-btn { min-height: 32px; padding-inline: 7px; font-size: 11px; }
+  }
+
+  .ai-session-load-more { width: 100%; margin-top: 8px; }
+  .ai-session-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #333; }
 }
 
 // dark theme

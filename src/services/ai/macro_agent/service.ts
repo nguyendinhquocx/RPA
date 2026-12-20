@@ -21,6 +21,7 @@ import { isFreeTierConsentPending, mapUIVisionFreeTierError, uivInstallHeader } 
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from '../openai_compatible/reasoning'
 import { ComputerUseMessageType } from '../computer_use/model'
 import { MACRO_AGENT_TOOLS, MacroAgentTools, MacroAgentToolResult, LoggedImage, isUntouchedPreinstallDemo, parseToolCallArgumentsLenient, describeJsonParseError } from './tools'
+import { MACRO_FILE_PLAYBOOK } from './prompt_playbook'
 import { MACRO_AGENT_SYSTEM_PROMPT } from '@macro-agent-prompt'
 import { t } from '@/i18n'
 
@@ -52,7 +53,7 @@ export const DEFAULT_MACRO_AGENT_SYSTEM_PROMPT = MACRO_AGENT_SYSTEM_PROMPT
 // and need no bump. Release rule: regenerate and deploy the proxy's files
 // (make-prompts.js) BEFORE shipping an extension release that changes
 // DEFAULT_MACRO_AGENT_SYSTEM_PROMPT or MACRO_AGENT_TOOLS.
-const UIV_PROMPT_STUB_VERSION = 1
+const UIV_PROMPT_STUB_VERSION = 2
 
 // effective system prompt: the user's override from Settings > AI, or the
 // default — plus the runtime environment (browser + XModule state), so the
@@ -132,7 +133,7 @@ const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean): str
   const rawStyle = ((store.getState().config.aiChatStyle || '').trim() || DEFAULT_AI_CHAT_STYLE)
   const style = rawStyle.replace(/\n\nEnvironment:/g, '\n\n[Env]:')
   const styleNote = style ? `\n\nCOMMUNICATION STYLE (user-configured — follow it for EVERY reply, it overrides any default tone above): ${style}` : ''
-  return `${prompt}${jsFirstNote}\n\nEnvironment: the extension is running in ${isFirefox() ? 'Firefox' : 'a Chromium-based browser (Chrome/Edge)'} on ${osName}. RealUser Simulation XModule (needed for uiv.desktop.* and the classic X commands): ${xmoduleStatus}. OCR: ${ocrNote}.${styleNote}`
+  return `${prompt}${jsFirstNote}\n\nEnvironment: the extension is running in ${isFirefox() ? 'Firefox' : 'a Chromium-based browser (Chrome/Edge)'} on ${osName}. RealUser Simulation XModule (needed for uiv.desktop.* and the classic X commands): ${xmoduleStatus}. OCR: ${ocrNote}.${styleNote}\n\n${MACRO_FILE_PLAYBOOK}`
 }
 
 // uiv.desktop.* (and the classic X command family) needs the Desktop
@@ -586,6 +587,7 @@ export class MacroAgentService {
     this.pushMsg({ role: 'user', content: newParts.length ? newParts : [{ type: 'text', text: userText }] }, turnId)
     this.trimHistoryToBudget()
     this.pruneOldImages(turnId)
+    let lastIterationText = ''
 
     for (let loop = 0; loop < this.getMaxLoops(); loop++) {
       if (this.params.shouldStop()) return
@@ -642,11 +644,21 @@ export class MacroAgentService {
       if (response.content?.length) reportUsage('ai', 'own-key')
       this.pushMsg({ role: 'assistant', content: response.content }, turnId)
 
-      for (const block of response.content) {
-        if ((block as any).type === 'text' && (block as any).text) {
-          this.params.logMessage((block as any).text, 'ai')
+      // Same repeated-preamble suppression as the OpenAI loop: show an
+      // identical text block once per turn when tool calls follow.
+      const iterationText = (response.content || [])
+        .filter((b: any) => b.type === 'text' && b.text)
+        .map((b: any) => String(b.text).trim())
+        .join('\n')
+      const repeatedPreamble = !!iterationText && iterationText === lastIterationText && (response.content || []).some((b: any) => b.type === 'tool_use')
+      if (!repeatedPreamble) {
+        for (const block of response.content) {
+          if ((block as any).type === 'text' && (block as any).text) {
+            this.params.logMessage((block as any).text, 'ai')
+          }
         }
       }
+      lastIterationText = iterationText
 
       // A response cut off at the token limit delivers its unfinished
       // tool_use with empty input — executing that produces a misleading
@@ -1283,6 +1295,7 @@ export class MacroAgentService {
 
     const turnEngine = store.getState().config.uivisionEngine === 'advanced' ? 'advanced' : 'standard'
     let emptyReplyNudges = 0
+    let lastIterationContent = ''
     for (let loop = 0; loop < this.getMaxLoops(); loop++) {
       if (this.params.shouldStop()) return
 
@@ -1385,9 +1398,15 @@ export class MacroAgentService {
                 .map((p: any) => p.text)
                 .join('\n')
             : ''
-      if (contentText && contentText.trim()) {
+      // Some models repeat the exact same preamble before every tool call
+      // (parroting their own previous message). Show it once per turn; the
+      // provider history below stays untouched.
+      const trimmedContent = contentText.trim()
+      const repeatedPreamble = !!trimmedContent && trimmedContent === lastIterationContent && !!(message.tool_calls && message.tool_calls.length)
+      if (trimmedContent && !repeatedPreamble) {
         this.params.logMessage(contentText, 'ai')
       }
+      lastIterationContent = trimmedContent
 
       if (contentText.trim() || message.tool_calls?.length) reportUsage('ai', provider === 'uivision' ? (getAIProviderConfig().tier === 'pro' ? 'pro' : 'free') : provider === 'local' ? 'local' : 'own-key')
       this.pushMsg({ role: 'assistant', content: message.content ?? '', tool_calls: message.tool_calls }, turnId)

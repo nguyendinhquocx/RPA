@@ -29,6 +29,7 @@ import { getLogService } from '../services/log'
 import { getMiscData, MiscKey } from '../services/kv_data/misc_data'
 import { INCREMENT } from '../reducers'
 import { patchConfig as patchStoredConfig } from '../services/storage/fresh/runtime'
+import { withMacroFileLock } from '../services/storage/macro_file_lock'
 
 let recordedCount = 0
 
@@ -452,8 +453,7 @@ export function saveSourceCodeToEditing (str) {
 
 // In the form of redux-thunnk, it saves current editing test case to local storage
 export function saveEditingAsExisted () {
-  return (dispatch, getState) => {
-    
+  return (dispatch, getState) => withMacroFileLock(() => {
     const state   = getState()
     const src     = state.editor.editing.meta.src
     const macroId = src.id
@@ -493,12 +493,12 @@ export function saveEditingAsExisted () {
         post: saveEditing
       })
     })
-  }
+  })
 }
 
 // In the form of redux-thunnk, it saves the current editing test case as a new named test case
 export function saveEditingAsNew (name, dir = '/') {
-  return (dispatch, getState) => {
+  return (dispatch, getState) => withMacroFileLock(() => {
     const state = getState()
     // 'script': JS script macros carry their program here (V11 prototype)
     const data  = pick(['commands', 'script'], state.editor.editing)
@@ -543,7 +543,7 @@ export function saveEditingAsNew (name, dir = '/') {
         post: saveEditing
       })
     })
-  }
+  })
 }
 
 export function setTestCases (testCases) {
@@ -744,7 +744,7 @@ export function addTestCases ({ macros, folder = '/', overwrite = false, storage
 }
 
 export function removeTestCase (macroId) {
-  return (dispatch, getState) => {
+  return (dispatch, getState) => withMacroFileLock(() => {
     const state = getState()
     const curId = state.editor.editing.meta.src && state.editor.editing.meta.src.id
 
@@ -756,15 +756,12 @@ export function removeTestCase (macroId) {
     const norm = (p) => String(p).toLowerCase().replace(/\\/g, '/').replace(/\.json$/i, '')
     const isCurrent = !!curId && norm(curId) === norm(macroId)
 
-    // Reset test case status
-    dispatch(
-      updateMacroPlayStatus(macroId, null)
-    )
-
     return getStorageManager()
     .getMacroStorage()
     .remove(macroId)
-    .then(() => {
+    .then((result) => {
+      // Reset test case status only after storage confirms the deletion.
+      dispatch(updateMacroPlayStatus(macroId, null))
       dispatch({
         type: T.REMOVE_TEST_CASE,
         data: {
@@ -772,9 +769,21 @@ export function removeTestCase (macroId) {
         },
         post: saveEditing
       })
+      return result
     })
-    .catch(e => log.error(e.stack))
-  }
+  })
+}
+
+// Native filesystem moves performed by the AI file tools do not emit the
+// StandardStorage events used by the tree. Re-read that tree explicitly so
+// the Files/sidebar views and the currently-open editor stop showing ghosts.
+export function refreshMacroTreeFromStorage () {
+  return (dispatch) => getStorageManager().getMacroStorage().listR()
+    .then((entryNodes) => {
+      // ActionFactories uses the factory key as its Redux action type.
+      dispatch({ type: 'setMacroFolderStructure', data: entryNodes })
+      return entryNodes
+    })
 }
 
 export function removeCurrentTestCase () {

@@ -11,7 +11,14 @@ import { getPlayTab } from '@/ext/common/tab'
 import { isWebTab, pickBridgeTab } from '@/common/tab_utils'
 import Ext from '@/common/web_extension'
 import { store } from '@/redux'
-import { getStorageManager } from '@/services/storage'
+import { getStorageManager, StorageStrategyType } from '@/services/storage'
+import { getNativeFileSystemAPI } from '@/services/filesystem'
+import { getXFile } from '@/services/xmodules/xfile'
+import { types as ActionTypes } from '@/actions/action_types'
+import { hasUnsavedMacro } from '@/recomputed'
+import { createBrowserMacroPhysical } from '@/services/storage/browser_macro_physical'
+import { createFileTrash, getJournalUnknownOps } from '@/services/storage/trash/file_trash'
+import { createBrowserMacroTrash, createMacroFileOps } from './macro_file_ops'
 import { showDesktopLastInputMark, flashDesktopBorder } from '@/services/desktop_border'
 import { ensureDesktopApp, getDesktopAppClient, macroRunTarget } from '@/services/desktop_app'
 import { getNativeXYAPI } from '@/services/xy'
@@ -248,6 +255,46 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
       },
       required: ['name', 'script']
     }
+  },
+  {
+    name: 'list_macro_files',
+    description: 'List macro files and folders under the macro root. Paths are relative to the macro root; use the returned opaque id when a logical path is ambiguous.',
+    parameters: { type: 'object', properties: { folder: { type: 'string', description: 'Optional macro-root-relative folder. Omit or use an empty string for the root.' } }, required: [] }
+  },
+  {
+    name: 'read_macro_file',
+    description: 'Read a macro file and return its content plus a SHA-256 expectedRevision for safe updates or renames. Provide exactly one of path or id.',
+    parameters: { type: 'object', properties: { path: { type: 'string', description: 'Macro-root-relative logical path.' }, id: { type: 'string', description: 'Opaque physical storage id returned by list_macro_files.' } }, required: [] }
+  },
+  {
+    name: 'create_macro_file',
+    description: 'Create a JS script macro at a macro-root-relative folder. Does not open or run it in the editor.',
+    parameters: { type: 'object', properties: { name: { type: 'string', description: 'Macro name without extension.' }, script: { type: 'string', description: 'Complete JavaScript macro program.' }, folder: { type: 'string', description: 'Optional macro-root-relative folder; defaults to AI Generated.' } }, required: ['name', 'script'] }
+  },
+  {
+    name: 'update_macro_file',
+    description: 'Update an existing JS script macro only when its exact expectedRevision still matches. Provide exactly one of path or id. The open editor macro is protected; use set_macro for it.',
+    parameters: { type: 'object', properties: { path: { type: 'string' }, id: { type: 'string' }, script: { type: 'string' }, expectedRevision: { type: 'string', description: 'Exact revision returned by read_macro_file.' } }, required: ['script', 'expectedRevision'] }
+  },
+  {
+    name: 'rename_macro_file',
+    description: 'Rename a macro and/or move it to another macro-root-relative folder, preserving its physical file format. Provide exactly one of path or id and the exact expectedRevision.',
+    parameters: { type: 'object', properties: { path: { type: 'string' }, id: { type: 'string' }, newName: { type: 'string' }, folder: { type: 'string' }, expectedRevision: { type: 'string' } }, required: ['expectedRevision'] }
+  },
+  {
+    name: 'delete_macro_file',
+    description: 'Move a macro file to recoverable Trash. Provide exactly one of path or id and the exact expectedRevision.',
+    parameters: { type: 'object', properties: { path: { type: 'string' }, id: { type: 'string' }, expectedRevision: { type: 'string' } }, required: ['expectedRevision'] }
+  },
+  {
+    name: 'list_macro_trash',
+    description: 'List recoverable macro Trash entries and report uncertain native Trash operations even when XFile is unavailable.',
+    parameters: { type: 'object', properties: {}, required: [] }
+  },
+  {
+    name: 'restore_macro_trash',
+    description: 'Restore a macro Trash entry to its original physical path if that target is free and the Trash operation is certain.',
+    parameters: { type: 'object', properties: { trashId: { type: 'string' } }, required: ['trashId'] }
   },
   {
     name: 'run_macro',
@@ -1496,6 +1543,8 @@ const isVisualCommand = (c: any): boolean => {
 export class MacroAgentTools {
   // reuse ComputerUse only for its screenshot pipeline (jimp downscale + base64)
   private screenshotter: ComputerUse
+  private macroFileOps: any = null
+  private macroFileOpsSignature = ''
   // id of the macro file created by this agent session — the only file
   // set_macro is allowed to update in place; user macros are never touched
   private agentOwnedMacroId: string | null = null
@@ -1662,6 +1711,15 @@ export class MacroAgentTools {
           return await this.setMacro(args || {}, !!(args && args.allow_visual_to_dom))
         case 'create_macro':
           return await this.createMacro(args || {})
+        case 'list_macro_files':
+        case 'read_macro_file':
+        case 'create_macro_file':
+        case 'update_macro_file':
+        case 'rename_macro_file':
+        case 'delete_macro_file':
+        case 'list_macro_trash':
+        case 'restore_macro_trash':
+          return await this.macroFileTool(name, args || {})
         case 'run_macro':
           // "script"/"code" come from the MCP bridge only (its schema offers
           // them; the in-panel agent's does not — it keeps the create_macro →
@@ -1695,12 +1753,124 @@ export class MacroAgentTools {
       // a bare string, or with nothing) used to print "failed: undefined" —
       // three Firefox users looped create_macro on it (OPEN-ISSUES 44.2)
       const reason = (e && e.message) || (e ? String(e) : '') || 'no reason reported — the storage layer rejected without an error message (browser file storage; try again, or check the Settings > Storage mode)'
-      return { text: `Tool ${name} failed: ${reason}`, isError: true }
+      const code = e && e.code ? `${e.code}: ` : ''
+      return { text: `Tool ${name} failed: ${code}${reason}`, isError: true }
     }
   }
 
   private getEditing() {
     return store.getState().editor.editing
+  }
+
+  private getMacroFileOps = (): any => {
+    const manager: any = getStorageManager()
+    const macroStorage: any = manager.getMacroStorage()
+    const isBrowser = manager.getCurrentStrategyType() === StorageStrategyType.Browser
+    const cachedHome = isBrowser ? '' : String((getXFile().getCachedConfig() as any).rootDir || '')
+    const signature = `${isBrowser ? 'browser' : 'xfile'}|${cachedHome}|${macroStorage.dirPath('/')}`
+    if (this.macroFileOps && this.macroFileOpsSignature === signature) return this.macroFileOps
+    const browserPhysical = isBrowser ? createBrowserMacroPhysical(macroStorage) : null
+    let listForTrash: () => Promise<any[]> = async () => []
+    const getRootIdentity = (): any => {
+      if (isBrowser) return { namespace: 'macros', backend: 'browser' }
+      const home = String((getXFile().getCachedConfig() as any).rootDir || '')
+      return { namespace: 'macros', backend: 'xfile', home, macroRoot: macroStorage.dirPath('/') }
+    }
+    const sha256Hex = async (value: string): Promise<string> => {
+      if (typeof crypto === 'undefined' || !crypto.subtle || typeof TextEncoder === 'undefined') throw new Error('crypto.subtle unavailable')
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('')
+    }
+    const fileTrash = isBrowser ? null : createFileTrash({
+      storage: Ext.storage.local,
+      fs: getNativeFileSystemAPI(),
+      resolveRootIdentity: getRootIdentity,
+      path: macroStorage.getPathLib(),
+      join: macroStorage.getPathLib().join.bind(macroStorage.getPathLib()),
+      sep: macroStorage.getPathLib().sep,
+      listMacroFiles: async () => listForTrash()
+    })
+    const browserTrash = isBrowser ? createBrowserMacroTrash({
+      storage: Ext.storage.local,
+      browserPhysical,
+      listMacroFiles: async () => listForTrash()
+    }) : null
+    const ops = createMacroFileOps({
+      macroStorage,
+      trash: fileTrash,
+      browserTrash,
+      browserPhysical,
+      getNativeUnknownOps: () => fileTrash ? fileTrash.getUnknownOps() : getJournalUnknownOps(Ext.storage.local),
+      backend: isBrowser ? 'browser' : 'xfile',
+      sha256Hex,
+      getRootIdentity,
+      emitter: { notifyChanged: () => store.dispatch(act.refreshMacroTreeFromStorage() as any) }
+    })
+    listForTrash = async () => (await ops.listPhysicalEntriesUnlocked()).files
+    this.macroFileOps = ops
+    this.macroFileOpsSignature = signature
+    return ops
+  }
+
+  private macroTargetIsOpen = async (target: any, ops: any): Promise<boolean> => {
+    const editing = this.getEditing()
+    const currentId = editing && editing.meta && editing.meta.src && editing.meta.src.id
+    if (!currentId) return false
+    const fullPath = target.fullPath
+    if (ops.normalizePath(currentId) === ops.normalizePath(fullPath)) return true
+    const derivedId = ops.derivedPathOf(target.id)
+    if (ops.normalizePath(currentId) !== ops.normalizePath(derivedId)) return false
+    const all = await ops.listPhysicalEntriesUnlocked()
+    const duplicate = all.files.some((file: any) => file.id !== target.id && ops.normalizePath(ops.fullPathOf(file.id)) === ops.normalizePath(derivedId))
+    return !duplicate
+  }
+
+  private syncEditorAfterExternalRename = (target: any, result: any, ops: any, wasOpen: boolean): void => {
+    const editing = this.getEditing()
+    const src = editing && editing.meta && editing.meta.src
+    if (!src || !wasOpen) return
+    const fullPath = ops.fullPathOf(result.id)
+    const name = String(result.logicalPath || result.to || '').split('/').pop() || src.name
+    store.dispatch(act.setEditing({
+      ...editing,
+      meta: { ...editing.meta, hasUnsaved: false, src: { ...src, id: fullPath, name } }
+    }) as any)
+  }
+
+  private macroFileTool = async (name: string, args: any): Promise<MacroAgentToolResult> => {
+    const ops = this.getMacroFileOps()
+    if (name === 'list_macro_files') return { text: JSON.stringify(await ops.listFiles(args || {})) }
+    if (name === 'read_macro_file') return { text: JSON.stringify(await ops.readFile(args || {})) }
+    if (name === 'create_macro_file') return { text: JSON.stringify(await ops.createFile(args || {})) }
+    if (name === 'list_macro_trash') return { text: JSON.stringify(await ops.listTrash()) }
+    if (name === 'restore_macro_trash') return { text: JSON.stringify(await ops.restoreTrash(args || {})) }
+    if (name === 'update_macro_file') {
+      const result = await ops.updateFile(args || {}, { beforeTarget: async (target: any) => {
+        if (await this.macroTargetIsOpen(target, ops)) throw Object.assign(new Error('The macro is open in the editor; use set_macro for the current editor macro.'), { code: 'macro-open-in-editor' })
+      } })
+      return { text: JSON.stringify(result) }
+    }
+    if (name === 'rename_macro_file') {
+      let target: any = null
+      let open = false
+      const result = await ops.renameFile(args || {}, { beforeTarget: async (resolved: any) => {
+        target = resolved
+        open = await this.macroTargetIsOpen(resolved, ops)
+        if (open && hasUnsavedMacro(store.getState() as any)) throw Object.assign(new Error('The macro has unsaved editor changes; save or discard them before renaming.'), { code: 'open-macro-unsaved' })
+      } })
+      if (open && target) this.syncEditorAfterExternalRename(target, result, ops, open)
+      return { text: JSON.stringify(result) }
+    }
+    if (name === 'delete_macro_file') {
+      let open = false
+      const result = await ops.deleteFile(args || {}, { beforeTarget: async (target: any) => {
+        open = await this.macroTargetIsOpen(target, ops)
+        if (open && hasUnsavedMacro(store.getState() as any)) throw Object.assign(new Error('The macro has unsaved editor changes; save or discard them before deleting.'), { code: 'open-macro-unsaved' })
+      } })
+      if (open) store.dispatch({ type: ActionTypes.REMOVE_TEST_CASE, data: { isCurrent: true } } as any)
+      return { text: JSON.stringify(result) }
+    }
+    return { text: `Unknown macro file tool: ${name}`, isError: true }
   }
 
   // Worker-pull (SPEC-2026-12-07): forward the note to the MCP bridge client
