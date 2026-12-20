@@ -34,6 +34,8 @@ vendor/
 /logs/**
 /exports/**
 /.rpa-trash/**
+/AGENTS.md
+/skills/**
 /settings.json
 /keys.json
 

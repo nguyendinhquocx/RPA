@@ -15,6 +15,7 @@ import RunPanel from './run_panel'
 import SourceView from './source_view'
 import ScriptView from './script_view'
 import DevToolbar from './dev_toolbar'
+import AgentContextView from './agent_context_view'
 
 // View routing of the Macro tab.
 //
@@ -75,6 +76,13 @@ class Macro extends React.Component {
   }
 
   render () {
+    if (this.props.agentContextView) {
+      return (
+        <div className="macro-table-container agent-context-container">
+          <AgentContextView />
+        </div>
+      )
+    }
     const devMode = !!this.props.devMode
     const jsFirst = !!this.props.jsFirst
 
@@ -127,6 +135,7 @@ class Macro extends React.Component {
 export default connect(
   state => ({
     activeTab: state.editor.activeTab,
+    agentContextView: !!(state.ui && state.ui.agentContextView),
     sourceErrMsg: state.editor.editingSource.error,
     devMode: state.config.sidebarDevMode,
     editing: state.editor.editing,

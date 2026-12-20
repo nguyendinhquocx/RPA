@@ -33,18 +33,22 @@ function transpileAndLoad(rel, mocks = {}, globals = {}, append = '') {
 
 function loadPlaybook() {
   const source = read('src/services/ai/macro_agent/prompt_playbook.ts')
-  const executable = source.replace('export const MACRO_FILE_PLAYBOOK', 'const MACRO_FILE_PLAYBOOK') + '\nmodule.exports = { MACRO_FILE_PLAYBOOK }'
+  const executable = source.replace(/export const /g, 'const ') + '\nmodule.exports = { MACRO_FILE_PLAYBOOK, AGENTS_SKILLS_PLAYBOOK }'
   const context = { module: { exports: {} }, exports: {} }
   vm.runInNewContext(executable, context)
   return context.module.exports.MACRO_FILE_PLAYBOOK
 }
 
-test('macro playbook is concise and covers safe library workflow, cleanup, and Browser storage truth', () => {
+function loadAgentsSkillsPlaybook() {
   const source = read('src/services/ai/macro_agent/prompt_playbook.ts')
-  const executable = source.replace('export const MACRO_FILE_PLAYBOOK', 'const MACRO_FILE_PLAYBOOK') + '\nmodule.exports = { MACRO_FILE_PLAYBOOK }'
+  const executable = source.replace(/export const /g, 'const ') + '\nmodule.exports = { MACRO_FILE_PLAYBOOK, AGENTS_SKILLS_PLAYBOOK }'
   const context = { module: { exports: {} }, exports: {} }
   vm.runInNewContext(executable, context)
-  const playbook = context.module.exports.MACRO_FILE_PLAYBOOK
+  return context.module.exports.AGENTS_SKILLS_PLAYBOOK
+}
+
+test('macro playbook is concise and covers safe library workflow, cleanup, and Browser storage truth', () => {
+  const playbook = loadPlaybook()
   assert.ok(Buffer.byteLength(playbook, 'utf8') <= 1600)
   for (const expected of ['expectedRevision', 'stale-revision', 'AI Generated/uat_test', 'Browser storage, macros live in browser storage, not disk files', 'delete_macro_file', 'restore_macro_trash', 'Never delete existing user macros', 'interrupted turn']) {
     assert.ok(playbook.toLowerCase().includes(expected.toLowerCase()), `missing playbook guidance: ${expected}`)
@@ -60,12 +64,13 @@ test('all eight file tools are defined and dispatched; playbook follows Environm
     assert.match(tools, new RegExp(`name: '${name}'`))
     assert.match(tools, new RegExp(`case '${name}'`))
   }
-  assert.match(service, /UIV_PROMPT_STUB_VERSION = 2/)
-  assert.match(service, /\$\{styleNote\}\\n\\n\$\{MACRO_FILE_PLAYBOOK\}/)
+  assert.match(service, /UIV_PROMPT_STUB_VERSION = 3/)
+  assert.match(service, /blocks\.workspaceLine \|\| ''/)
+  assert.match(service, /MACRO_FILE_PLAYBOOK,\s*blocks\.playbookAgentsSkills \|\| AGENTS_SKILLS_PLAYBOOK/)
   assert.match(service, /const at = full\.lastIndexOf\('\\n\\nEnvironment: '\)/)
 })
 
-test('provider request contains the runtime playbook after Environment and UIV stub version 2 keeps it', async () => {
+test('provider request contains the runtime playbook after Environment and UIV stub version 3 keeps it', async () => {
   const playbook = loadPlaybook()
   const config = { aiMacroAgentSystemPrompt: '', aiChatStyle: 'test style', ocrEngine: 98, aiDevLocalPrompt: false, uivisionEngine: 'standard' }
   const store = { getState: () => ({ config, editor: { editing: { meta: { src: null }, commands: [], script: '' } }, logs: [] }), dispatch: () => {} }
@@ -93,7 +98,9 @@ test('provider request contains the runtime playbook after Environment and UIV s
     '../uivision_free_tier': { isFreeTierConsentPending: () => false, mapUIVisionFreeTierError: () => null, uivInstallHeader: () => ({}) },
     '../openai_compatible/reasoning': { openrouterReasoningParam: () => ({}), isReasoningMandatoryError: () => false, markReasoningMandatory: () => {} },
     './tools': { MACRO_AGENT_TOOLS: [], MacroAgentTools: class MacroAgentTools { async execute() { return { text: 'ok' } } }, isUntouchedPreinstallDemo: () => false, parseToolCallArgumentsLenient: JSON.parse, describeJsonParseError: String },
-    './prompt_playbook': { MACRO_FILE_PLAYBOOK: playbook },
+    './prompt_playbook': { MACRO_FILE_PLAYBOOK: playbook, AGENTS_SKILLS_PLAYBOOK: loadAgentsSkillsPlaybook() },
+    './agent_context': { getAgentContextService: () => ({ refreshPromptSnapshot: async () => ({ workspaceLine: '', agentsBlock: '', skillsBlock: '', errors: {} }) }) },
+    './prompt_context': { sanitizeInjected: (x) => x },
     '@macro-agent-prompt': { MACRO_AGENT_SYSTEM_PROMPT: 'base prompt' },
     '@/i18n': { t: key => key }
   }
@@ -122,7 +129,7 @@ test('provider request contains the runtime playbook after Environment and UIV s
   const stubPrompt = await run('uivision')
   const stubEnv = stubPrompt.indexOf('Environment:')
   const stubPlaybook = stubPrompt.indexOf('Manage the whole macro library')
-  assert.match(stubPrompt, /^UIV-PROMPT: v2\n/)
+  assert.match(stubPrompt, /^UIV-PROMPT: v3\n/)
   assert.ok(stubEnv >= 0 && stubPlaybook > stubEnv)
   assert.ok(stubPrompt.includes('restore_macro_trash'))
 
@@ -249,7 +256,9 @@ test('repeated identical assistant preamble across tool iterations is shown only
     '../uivision_free_tier': { isFreeTierConsentPending: () => false, mapUIVisionFreeTierError: () => null, uivInstallHeader: () => ({}) },
     '../openai_compatible/reasoning': { openrouterReasoningParam: () => ({}), isReasoningMandatoryError: () => false, markReasoningMandatory: () => {} },
     './tools': { MACRO_AGENT_TOOLS: [], MacroAgentTools: class MacroAgentTools { async execute() { return { text: 'ok' } } }, isUntouchedPreinstallDemo: () => false, parseToolCallArgumentsLenient: JSON.parse, describeJsonParseError: String },
-    './prompt_playbook': { MACRO_FILE_PLAYBOOK: playbook },
+    './prompt_playbook': { MACRO_FILE_PLAYBOOK: playbook, AGENTS_SKILLS_PLAYBOOK: loadAgentsSkillsPlaybook() },
+    './agent_context': { getAgentContextService: () => ({ refreshPromptSnapshot: async () => ({ workspaceLine: '', agentsBlock: '', skillsBlock: '', errors: {} }) }) },
+    './prompt_context': { sanitizeInjected: (x) => x },
     '@macro-agent-prompt': { MACRO_AGENT_SYSTEM_PROMPT: 'base prompt' },
     '@/i18n': { t: key => key }
   }

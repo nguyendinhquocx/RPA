@@ -1,4 +1,4 @@
-import { FolderAddOutlined, ReloadOutlined } from '@ant-design/icons';
+import { FileMarkdownOutlined, FolderAddOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Input, Modal, message } from 'antd';
 import keycode from 'keycode';
 import React from 'react';
@@ -41,6 +41,7 @@ import { RunBy } from '@/reducers/state';
 import { getLicenseService } from '@/services/license';
 import { Feature } from '@/services/license/types';
 import { StorageManagerEvent, StorageStrategyType, StorageTarget, getStorageManager } from '@/services/storage';
+import { getAgentContextService } from '@/services/ai/macro_agent/agent_context';
 import { delayMs } from '../../../../common/utils';
 import { ResourceNotLoaded } from '../../../common/resource_not_loaded';
 
@@ -103,19 +104,33 @@ class Files extends React.Component {
       // a macro the editor no longer holds. isScriptRunning is true for the
       // whole script, gaps included.
       if (this.props.status !== C.APP_STATUS.NORMAL || isScriptRunning())  return resolve(false)
-      if (this.props.editing.meta.src && this.props.editing.meta.src.id === id) return resolve(true)
-
-      const go = () => {
-        this.props.editTestCase(id)
-        resolve(true)
+      if (this.props.editing.meta.src && this.props.editing.meta.src.id === id) {
+        this.props.updateUI({ agentContextView: false })
+        return resolve(true)
       }
+
+      const go = () => Promise.resolve(this.props.editTestCase(id))
+        .then(result => {
+          if (result === false) return resolve(false)
+          this.props.updateUI({ agentContextView: false })
+          resolve(true)
+        })
+        .catch(e => {
+          message.error((e && e.message) || String(e))
+          resolve(false)
+        })
 
       // Do not ask for save if it's currently on Untitled and no commands in it
       if (this.props.editing.commands.length === 0 && !this.props.editing.meta.src) {
         return go()
       }
 
-      return getSaveTestCase().saveOrNot().then(go)
+      // Preserve saveOrNot semantics: both Discard and Save-As cancel proceed
+      // to open the requested macro; a rejected save is the only blocked path.
+      return getSaveTestCase().saveOrNot().then(go).catch(e => {
+        message.error((e && e.message) || String(e))
+        resolve(false)
+      })
     })
   }
 
@@ -930,6 +945,31 @@ class Files extends React.Component {
     )
   }
 
+  renderAgentContextRow () {
+    const snapshot = getAgentContextService().getHomeSnapshot()
+    const available = !!snapshot.available
+    const open = () => {
+      if (!getAgentContextService().getHomeSnapshot().available) {
+        message.warning(t('files.agentContextNeedsXFile'))
+        return
+      }
+      this.props.updateUI({ sidebarTab: 'Macro', agentContextView: true })
+    }
+    return (
+      <Tooltip title={available ? t('files.agentContextRowHint') : t('files.agentContextNeedsXFile')}>
+        <button
+          type="button"
+          className="files-agent-context-row"
+          aria-disabled={!available}
+          onClick={open}
+        >
+          <FileMarkdownOutlined />
+          <span>{t('files.agentContextRowLabel')}</span>
+        </button>
+      </Tooltip>
+    )
+  }
+
   renderShowListAction () {
     return (
       <ResourceNotLoaded
@@ -944,15 +984,16 @@ class Files extends React.Component {
 
   render () {
     if (!this.props.shouldLoadResources) {
-      return this.renderShowListAction()
+      return <div className="files-tree-view-container">{this.renderAgentContextRow()}{this.renderShowListAction()}</div>
     }
 
     if (this.props.isPlaying && this.props.macros.length > config.performanceLimit.fileCount) {
-      return <div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div>
+      return <div className="files-tree-view-container">{this.renderAgentContextRow()}<div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div></div>
     }
 
     return (
       <div className="files-tree-view-container">
+        {this.renderAgentContextRow()}
         <input
           multiple
           type="file"

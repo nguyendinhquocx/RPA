@@ -204,7 +204,31 @@ export default {
     scriptStartFailed: 'Script khởi động thất bại: ${error}',
     desktopCompleted: '"${name}" đã chạy xong trong desktop app',
     desktopFailed: '"${name}" gặp lỗi trong desktop app: ${error}',
-    hiddenDuringReplay: 'Nội dung bị ẩn trong lúc chạy'
+    hiddenDuringReplay: 'Nội dung bị ẩn trong lúc chạy',
+    agentContextRowLabel: 'AGENTS.md',
+    agentContextRowHint: 'Mở quy tắc dài hạn của agent trong thư mục XFile home',
+    agentContextNeedsXFile: 'AGENTS.md và Skills cần chế độ lưu trữ ổ cứng (XFile).'
+  },
+
+  agentContext: {
+    title: 'AGENTS.md',
+    emptyHint: 'File chưa có nội dung. Đây là bản nháp mẫu; chỉnh sửa rồi bấm Lưu để tạo file.',
+    loadFailed: 'Không đọc được AGENTS.md. Kiểm tra kết nối XFile rồi thử lại.',
+    retry: 'Thử lại',
+    save: 'Lưu',
+    saving: 'Đang lưu…',
+    saved: 'Đã lưu',
+    reload: 'Tải lại',
+    reloadNew: 'Tải bản mới',
+    reloadNewHint: 'Nội dung nháp hiện tại sẽ bị bỏ. Hãy sao chép phần cần giữ trước khi tải lại.',
+    discardConfirm: 'Bỏ thay đổi chưa lưu?',
+    discardConfirmOk: 'Bỏ thay đổi',
+    discardConfirmCancel: 'Tiếp tục sửa',
+    conflict: 'File đã đổi từ lúc mở — không ghi đè bản mới.',
+    changedOutside: 'File đã đổi bên ngoài trong khi bản nháp còn thay đổi; bản nháp được giữ nguyên.',
+    needsXFile: 'AGENTS.md và Skills chỉ dùng được với lưu trữ ổ cứng (XFile). Chuyển chế độ lưu trữ rồi mở lại.',
+    homeChanged: 'Thư mục XFile home đã đổi trong lúc thao tác. Không có thêm thay đổi nào được ghi.',
+    draftOtherHome: 'Còn bản nháp chưa lưu ở XFile home khác; bản nháp đó vẫn được giữ khi bạn quay lại.'
   },
 
   ctx: {

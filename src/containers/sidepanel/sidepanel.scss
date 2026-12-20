@@ -211,6 +211,28 @@
     }
   }
 
+  // AGENTS.md entry row at the top of the Files tree (Phase 2)
+  .files-agent-context-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 34px;
+    box-sizing: border-box;
+    padding: 6px 10px;
+    border: 0;
+    border-bottom: 1px solid #eee;
+    background: #fff;
+    color: #333;
+    text-align: left;
+    cursor: pointer;
+
+    &[aria-disabled="true"] {
+      background: #f6f6f6;
+      color: #999;
+    }
+  }
+
   // empty-state call-to-action (empty Files tree / no macro loaded):
   // points beginners to the AI-first flow
   .files-empty-cta,

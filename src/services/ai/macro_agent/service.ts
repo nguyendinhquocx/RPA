@@ -21,7 +21,9 @@ import { isFreeTierConsentPending, mapUIVisionFreeTierError, uivInstallHeader } 
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from '../openai_compatible/reasoning'
 import { ComputerUseMessageType } from '../computer_use/model'
 import { MACRO_AGENT_TOOLS, MacroAgentTools, MacroAgentToolResult, LoggedImage, isUntouchedPreinstallDemo, parseToolCallArgumentsLenient, describeJsonParseError } from './tools'
-import { MACRO_FILE_PLAYBOOK } from './prompt_playbook'
+import { AGENTS_SKILLS_PLAYBOOK, MACRO_FILE_PLAYBOOK } from './prompt_playbook'
+import { getAgentContextService } from './agent_context'
+import { sanitizeInjected } from './prompt_context'
 import { MACRO_AGENT_SYSTEM_PROMPT } from '@macro-agent-prompt'
 import { t } from '@/i18n'
 
@@ -53,7 +55,7 @@ export const DEFAULT_MACRO_AGENT_SYSTEM_PROMPT = MACRO_AGENT_SYSTEM_PROMPT
 // and need no bump. Release rule: regenerate and deploy the proxy's files
 // (make-prompts.js) BEFORE shipping an extension release that changes
 // DEFAULT_MACRO_AGENT_SYSTEM_PROMPT or MACRO_AGENT_TOOLS.
-const UIV_PROMPT_STUB_VERSION = 2
+const UIV_PROMPT_STUB_VERSION = 3
 
 // effective system prompt: the user's override from Settings > AI, or the
 // default — plus the runtime environment (browser + XModule state), so the
@@ -81,7 +83,9 @@ export const applyFirefoxToolOverlay = <T,>(defs: T, firefox: boolean = isFirefo
   firefox ? JSON.parse(JSON.stringify(defs).replace(/uiv\.browser\.click/g, 'uiv.page.click')) : defs
 const agentToolDefs = () => applyFirefoxToolOverlay(MACRO_AGENT_TOOLS)
 
-const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean): string => {
+type PromptBlocks = { workspaceLine?: string; agentsBlock?: string; skillsBlock?: string; playbookAgentsSkills?: string }
+
+const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean, blocks: PromptBlocks = {}): string => {
   const override = (store.getState().config.aiMacroAgentSystemPrompt || '').trim()
   const prompt = applyFirefoxPromptOverlay(override.length > 0 ? override : DEFAULT_MACRO_AGENT_SYSTEM_PROMPT)
   // The AI writes JS SCRIPTS, always — for new macros AND for fixes. In-format
@@ -133,7 +137,18 @@ const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean): str
   const rawStyle = ((store.getState().config.aiChatStyle || '').trim() || DEFAULT_AI_CHAT_STYLE)
   const style = rawStyle.replace(/\n\nEnvironment:/g, '\n\n[Env]:')
   const styleNote = style ? `\n\nCOMMUNICATION STYLE (user-configured — follow it for EVERY reply, it overrides any default tone above): ${style}` : ''
-  return `${prompt}${jsFirstNote}\n\nEnvironment: the extension is running in ${isFirefox() ? 'Firefox' : 'a Chromium-based browser (Chrome/Edge)'} on ${osName}. RealUser Simulation XModule (needed for uiv.desktop.* and the classic X commands): ${xmoduleStatus}. OCR: ${ocrNote}.${styleNote}\n\n${MACRO_FILE_PLAYBOOK}`
+  let suffix = sanitizeInjected([
+    blocks.workspaceLine || '',
+    MACRO_FILE_PLAYBOOK,
+    blocks.playbookAgentsSkills || AGENTS_SKILLS_PLAYBOOK,
+    blocks.agentsBlock || '',
+    blocks.skillsBlock || ''
+  ].filter(Boolean).join('\n\n'))
+  // Keep the proxy's lastIndexOf(Environment) boundary unique to the true
+  // runtime marker: all appended context is data and must not create a stub cut.
+  if (suffix.includes('\n\nEnvironment:')) suffix = sanitizeInjected(suffix)
+  if (suffix.includes('\n\nEnvironment:')) throw new Error('Prompt suffix contains a reserved Environment marker.')
+  return `${prompt}${jsFirstNote}\n\nEnvironment: the extension is running in ${isFirefox() ? 'Firefox' : 'a Chromium-based browser (Chrome/Edge)'} on ${osName}. RealUser Simulation XModule (needed for uiv.desktop.* and the classic X commands): ${xmoduleStatus}. OCR: ${ocrNote}.${styleNote}\n\n${suffix}`
 }
 
 // uiv.desktop.* (and the classic X command family) needs the Desktop
@@ -278,6 +293,48 @@ export class MacroAgentService {
   // refreshed at the start of every run()
   private xmoduleStatus = 'status unknown'
   private localOcrAvailable = false
+  private promptBlocks: PromptBlocks = { workspaceLine: '', agentsBlock: '', skillsBlock: '' }
+  private promptBlockErrorsLogged = new Set<string>()
+
+  private refreshPromptBlocks = async (forceSkills: boolean = false): Promise<PromptBlocks> => {
+    try {
+      const result = await getAgentContextService().refreshPromptSnapshot({ forceSkills })
+      this.promptBlocks = {
+        workspaceLine: result && result.workspaceLine || '',
+        agentsBlock: result && result.agentsBlock || '',
+        skillsBlock: result && result.skillsBlock || ''
+      }
+      for (const [kind, reason] of Object.entries((result && result.errors) || {})) {
+        const key = `${kind}:${reason}`
+        if (!this.promptBlockErrorsLogged.has(key)) {
+          this.promptBlockErrorsLogged.add(key)
+          console.warn(`Macro agent prompt ${kind} context unavailable: ${reason}`)
+        }
+      }
+    } catch (e: any) {
+      const reason = String((e && (e.code || e.message)) || 'prompt-context-unavailable')
+      if (!this.promptBlockErrorsLogged.has(reason)) {
+        this.promptBlockErrorsLogged.add(reason)
+        console.warn(`Macro agent prompt context unavailable: ${reason}`)
+      }
+      this.promptBlocks = { workspaceLine: '', agentsBlock: '', skillsBlock: '' }
+    }
+    return this.promptBlocks
+  }
+
+  private syncSystemPrompt = (turnId: number, insertIfMissing: boolean = true): void => {
+    const refreshedPrompt = getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable, this.promptBlocks)
+    if (this.messages[0]?.role === 'system') {
+      if (this.messages[0].content !== refreshedPrompt) {
+        this.messages[0].content = refreshedPrompt
+        this.historyRev++
+      }
+    } else if (insertIfMissing && this.messages.length > 0) {
+      this.spliceMeta(0, 0, { role: 'system', content: refreshedPrompt })
+    } else if (insertIfMissing) {
+      this.pushMsg({ role: 'system', content: refreshedPrompt }, turnId)
+    }
+  }
 
   // ------------------------------------------------------------------
   // SPEC-2026-12-05: attachments + persist contract
@@ -451,6 +508,7 @@ export class MacroAgentService {
     // somehow still in flight (stopped-but-awaiting-API turns must not revive
     // when a new send flips the panel's running flag back to true)
     const gen = ++this.generation
+    try { getAgentContextService().markSkillsDirty() } catch (e) { /* prompt context remains optional */ }
     // every message this turn pushes (user, assistant, tool results, nudges,
     // error stubs) carries this id — quota trimming removes whole turns by it
     const turnId = ++this.turnCounter
@@ -591,6 +649,8 @@ export class MacroAgentService {
 
     for (let loop = 0; loop < this.getMaxLoops(); loop++) {
       if (this.params.shouldStop()) return
+      await this.refreshPromptBlocks()
+      this.syncSystemPrompt(turnId, false)
 
       // wire copy: internal attachment refs become real image parts (attachId
       // stripped), then cache_control handling runs on that copy — cache the
@@ -626,7 +686,7 @@ export class MacroAgentService {
       const response = await anthropic.messages.create({
         model,
         max_tokens: 16384,
-        system: [{ type: 'text', text: getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable), cache_control: { type: 'ephemeral' } } as any],
+        system: [{ type: 'text', text: getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable, this.promptBlocks), cache_control: { type: 'ephemeral' } } as any],
         tools: tools as any,
         messages: messagesWithCache
       })
@@ -703,6 +763,7 @@ export class MacroAgentService {
         this.params.logMessage(why ? `${toolUse.name} — ${why}` : toolUse.name, 'ai', 'action')
         const result: MacroAgentToolResult = await this.tools.execute(toolUse.name, toolUse.input)
         if (gen !== this.generation) return
+        if (['write_skill', 'delete_skill', 'restore_skill'].includes(toolUse.name)) await this.refreshPromptBlocks(true)
 
         const content: any[] = [{ type: 'text', text: result.text }]
         if (result.base64Image) {
@@ -1298,6 +1359,10 @@ export class MacroAgentService {
     let lastIterationContent = ''
     for (let loop = 0; loop < this.getMaxLoops(); loop++) {
       if (this.params.shouldStop()) return
+      // Refresh the durable context and catalog for every provider request. This
+      // runs inside the loop so a tool write is visible on the next iteration.
+      await this.refreshPromptBlocks()
+      this.syncSystemPrompt(turnId)
 
       // uivision: the server picks the model — show only the provider label
       // (startsWith, so "Ui.Vision AI PRO" does not start leaking the
@@ -1492,6 +1557,7 @@ export class MacroAgentService {
         this.params.logMessage(why ? `${name} — ${why}` : name, 'ai', 'action')
         const result: MacroAgentToolResult = await this.tools.execute(name, args)
         if (gen !== this.generation) return
+        if (['write_skill', 'delete_skill', 'restore_skill'].includes(name)) await this.refreshPromptBlocks(true)
 
         this.pushMsg({
           role: 'tool',

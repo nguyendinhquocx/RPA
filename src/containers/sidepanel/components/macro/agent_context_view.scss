@@ -1,0 +1,135 @@
+.agent-context-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: #111;
+  background: #fff;
+
+  .agent-context-toolbar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px;
+    background: #fafafa;
+    border-bottom: 1px solid #e5e5e5;
+  }
+
+  .agent-context-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+
+    strong {
+      flex: none;
+      font-size: 13px;
+      font-weight: 600;
+    }
+  }
+
+  .agent-context-status {
+    min-width: 0;
+    overflow: hidden;
+    color: #666;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .agent-context-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .agent-context-hint,
+  .agent-context-notice,
+  .agent-context-conflict,
+  .agent-context-error,
+  .agent-context-readonly,
+  .agent-context-loading {
+    flex: none;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .agent-context-hint,
+  .agent-context-notice {
+    color: #666;
+    background: #f6f6f6;
+  }
+
+  .agent-context-conflict,
+  .agent-context-error {
+    color: #8c2d18;
+    background: #fff2f0;
+  }
+
+  .agent-context-readonly,
+  .agent-context-loading {
+    margin: 12px;
+    color: #666;
+  }
+
+  .agent-context-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 8px;
+  }
+
+  .agent-context-editor {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+
+    .react-codemirror2,
+    .CodeMirror {
+      height: 100%;
+      min-height: 0;
+      font-size: 13px;
+    }
+
+    .CodeMirror {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+    }
+
+    .CodeMirror-scroll {
+      scrollbar-width: none;
+    }
+
+    .CodeMirror-scroll::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+    }
+  }
+
+  @media (max-width: 380px) {
+    .agent-context-toolbar {
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+
+    .agent-context-heading {
+      width: 100%;
+      flex: 1 1 100%;
+    }
+
+    .agent-context-actions {
+      width: 100%;
+      justify-content: flex-end;
+    }
+  }
+}

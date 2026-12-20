@@ -3,49 +3,49 @@
     "file": "src/actions/simple_actions.ts",
     "string": "Folder created",
     "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered",
-    "line": 209,
+    "line": 210,
     "kind": "obj-prop"
   },
   {
     "file": "src/actions/simple_actions.ts",
     "string": "Folder renamed",
     "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered",
-    "line": 297,
+    "line": 298,
     "kind": "obj-prop"
   },
   {
     "file": "src/actions/simple_actions.ts",
     "string": "New macro created",
     "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered",
-    "line": 372,
+    "line": 373,
     "kind": "obj-prop"
   },
   {
     "file": "src/actions/simple_actions.ts",
     "string": "Macro renamed",
     "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered",
-    "line": 491,
+    "line": 492,
     "kind": "obj-prop"
   },
   {
     "file": "src/actions/simple_actions.ts",
     "string": "Macro duplicated",
     "reason": "internal wait-marker passed to checkNodeShowUp; logged on timeout, never rendered",
-    "line": 561,
+    "line": 562,
     "kind": "obj-prop"
   },
   {
     "file": "src/actions/simple_actions.ts",
     "string": "ZIP",
     "reason": "file format name — export prompt buttons keep the format literal",
-    "line": 869,
+    "line": 870,
     "kind": "obj-prop"
   },
   {
     "file": "src/actions/simple_actions.ts",
     "string": "JSON",
     "reason": "file format name — export prompt buttons keep the format literal",
-    "line": 870,
+    "line": 871,
     "kind": "obj-prop"
   },
   {
@@ -101,7 +101,7 @@
     "file": "src/containers/sidepanel/components/ai_chat/index.tsx",
     "string": "AI PRO",
     "reason": "product plan name (brand) — link label stays",
-    "line": 1779,
+    "line": 1975,
     "kind": "jsx-text"
   },
   {
