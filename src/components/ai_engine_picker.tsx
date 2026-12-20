@@ -3,7 +3,7 @@ import { Select, Progress, Tooltip } from 'antd'
 import { OPENAI_COMPAT } from '@/common/constant'
 import { getInstallId, getProKey, isProTier, uivInstallHeader } from '@/services/ai/uivision_free_tier'
 
-export default function AIEnginePicker({ config, updateConfig, disabled = false }: any) {
+export default function AIEnginePicker({ config, updateConfig, disabled = false, onOpenChange }: any) {
   const [quota, setQuota] = useState<any>(null)
   const [now, setNow] = useState(Date.now())
   const active = config.aiProvider === 'uivision'
@@ -50,7 +50,7 @@ export default function AIEnginePicker({ config, updateConfig, disabled = false 
     </svg>
   </span>
   return <><Select aria-label="Chat engine" className="chat-engine-picker" variant="borderless" disabled={disabled} value={config.uivisionEngine === 'advanced' ? 'advanced' : 'standard'}
-    popupMatchSelectWidth={false} placement="topRight" onChange={uivisionEngine => updateConfig({ uivisionEngine })}
+    popupMatchSelectWidth={false} placement="topRight" onDropdownVisibleChange={onOpenChange} onChange={uivisionEngine => updateConfig({ uivisionEngine })}
     options={[
       { value: 'standard', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{aiIcon(false)}Faster</span> },
       { value: 'advanced', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{aiIcon(true)}Smarter</span> }

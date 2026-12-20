@@ -3,6 +3,7 @@ import { isXModuleOcrAvailable } from '@/modules/ocr'
 import React from 'react'
 import { connect } from 'react-redux'
 import { bindActionCreators, Dispatch } from 'redux'
+import { store } from '@/redux'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
@@ -63,6 +64,8 @@ interface AiChatState {
   activeSessionId: string | null
   activeMeta: any | null
   sessionPanelOpen: boolean
+  actionsMenuOpen: boolean
+  enginePickerOpen: boolean
   sessionList: any[]
   sessionListLoading: boolean
   sessionListHasMore: boolean
@@ -208,6 +211,15 @@ const truncateUtf8 = (text: string, maxBytes: number): string => {
 class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   macroAgentService: MacroAgentService | null = null
   conversationRef: React.RefObject<HTMLDivElement>
+  surfaceRef: React.RefObject<HTMLDivElement> = React.createRef<HTMLDivElement>()
+  // Phase 3 focus fencing: one-shot tab-click focus requests (consumed in
+  // mount + update, validated against the live Redux epoch at callback
+  // time) and the user-send refocus intent (see helpers near onComposerPaste)
+  lastConsumedFocusRequest = 0
+  pendingFocus: { req: number; epoch: number } | null = null
+  sendFocusIntent: { id: number; runSeq: number; tabEpoch: number; baseSessionId: string | null; ownSessionId: string | null } | null = null
+  sendIntentSeq = 0
+  sendFocusListenerBound = false
   // instance flag, not state: setState is batched, and the agent loop checks
   // this synchronously right after Send is clicked
   running = false
@@ -291,6 +303,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     freeTierJustChosen: false,
     attachments: [],
     dragOver: false,
+    actionsMenuOpen: false,
+    enginePickerOpen: false,
     fileModal: null,
     isHydrated: false,
     activeSessionId: null,
@@ -343,13 +357,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // inactive panes mounted once activated)
     registerChatForBridge({
       ready: this.readyPromise,
-      send: (p: string, attachments?: ConversationAttachment[], callbackRunId?: string) => this.send(p, attachments, callbackRunId),
+      send: (p: string, attachments?: ConversationAttachment[], callbackRunId?: string) => this.send(p, attachments, callbackRunId, { origin: 'bridge' }),
       newChat: this.newChat,
       transcript: () => this.state.conversation,
       running: () => this.state.processRunning,
       stop: this.stop,
       deliverPeerNote: this.deliverPeerNote,
     })
+    this.consumeFocusRequest()
   }
 
   componentWillUnmount() {
@@ -357,6 +372,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     window.removeEventListener('hashchange', this.onDebugHashChange)
     window.removeEventListener('pagehide', this.onPageHide)
     if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.pendingFocus = null
+    this.clearSendFocusIntent()
     this.cancelPendingAttachments()
     registerChatForBridge(null)
   }
@@ -769,6 +786,46 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   componentDidUpdate(prevProps: AiChatStateProps, prevState: AiChatState) {
     this.maybeConsumePrefill()
 
+    // Phase 3 focus fences: any tab/epoch transition (incl. programmatic
+    // ones React may batch) kills a pending focus request and a pending
+    // send refocus intent before they can fire against the wrong tab.
+    const uiNow: any = this.props.ui || {}
+    const uiPrev: any = prevProps.ui || {}
+    if ((uiNow.sidebarTabEpoch || 0) !== (uiPrev.sidebarTabEpoch || 0) || uiNow.sidebarTab !== uiPrev.sidebarTab) {
+      // Only kill a pending focus whose epoch is no longer current — the
+      // tab click that minted the request also bumps the epoch, and the
+      // mount-time consume may already have scheduled against the NEW
+      // epoch before this update lands.
+      if (this.pendingFocus && ((uiNow.sidebarTabEpoch || 0) !== this.pendingFocus.epoch || uiNow.sidebarTab !== 'AiChat')) {
+        this.pendingFocus = null
+      }
+      this.clearSendFocusIntent()
+    }
+    if (this.isAnyModalOpen()) this.clearSendFocusIntent()
+    // rc-select closes silently when disabled (run started) or unmounted
+    // without the toggle callback — never let enginePickerOpen stick at
+    // true and block the pane forever. Cover every condition under which
+    // the picker renders nothing: disabled during a run, provider switched
+    // away from uivision (picker returns null), the debug provider-choice
+    // screen, or pending free-tier consent (both unmount it at the call site).
+    if (this.state.enginePickerOpen && (this.state.processRunning || this.props.config?.aiProvider !== 'uivision' || this.state.debugProviderChoice || isFreeTierConsentPending(this.props.config))) {
+      this.setState({ enginePickerOpen: false })
+    }
+    const prevMetaId = (prevState.activeMeta && prevState.activeMeta.id) || null
+    const nowMetaId = (this.state.activeMeta && this.state.activeMeta.id) || null
+    if (prevMetaId !== nowMetaId) {
+      const intent = this.sendFocusIntent
+      // The send that minted the intent may itself create the first session
+      // (null -> its own new id) — that is not a competing switch. Only a
+      // move away from the mint session (or the send's own new session)
+      // invalidates the intent. Real switches are also blocked by
+      // reserveTransition/running guards while a send is in flight.
+      if (intent && intent.baseSessionId != null && nowMetaId !== intent.baseSessionId && nowMetaId !== intent.ownSessionId) {
+        this.clearSendFocusIntent()
+      }
+    }
+    this.consumeFocusRequest()
+
     // auto-scroll on every new message — and again when the chat tab comes
     // back into view: while it is hidden (the agent switches to the Macro tab
     // during run_macro) the pane has no height, so scrolling there is a no-op
@@ -891,7 +948,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // is ACCEPTED (never wait for the model's reply — send_chat polls get_chat).
   // 'rejected:*' names the guard that refused, so the bridge can answer a
   // SPECIFIC error instead of a generic one.
-  send = async (prompt_?: string, attachmentsOverride?: ConversationAttachment[], callbackRunId?: string): Promise<'accepted' | 'accepted:no-run' | 'rejected:loading' | 'rejected:running' | 'rejected:empty' | 'rejected:pending' | 'rejected:consent' | 'rejected'> => {
+  send = async (prompt_?: string, attachmentsOverride?: ConversationAttachment[], callbackRunId?: string, opts?: { origin?: 'user' | 'bridge' }): Promise<'accepted' | 'accepted:no-run' | 'rejected:loading' | 'rejected:running' | 'rejected:empty' | 'rejected:pending' | 'rejected:consent' | 'rejected'> => {
+    const origin = opts && opts.origin === 'bridge' ? 'bridge' : 'user'
     const prompt = (prompt_ != null ? prompt_ : this.state.aiPromptText)
     const atts = attachmentsOverride || this.state.attachments
     const text = typeof prompt === 'string' ? prompt : ''
@@ -931,8 +989,16 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
 
     if (!this.reserveTransition('send')) return 'rejected:pending'
     const nextRunSeq = this.runSeq + 1
+    // Phase 3 send focus intent: minted synchronously before the first
+    // await (session create/checkpoint) so a tab switch during that barrier
+    // invalidates it via componentDidUpdate. Bridge sends never mint one.
+    this.clearSendFocusIntent()
+    if (origin === 'user') this.beginSendFocusIntent(nextRunSeq)
     try {
       const sessionId = await this.createActiveSession(text)
+      if (sessionId && this.sendFocusIntent && this.sendFocusIntent.runSeq === nextRunSeq) {
+        this.sendFocusIntent.ownSessionId = sessionId
+      }
       if (sessionId) {
         const pendingId = SessionCore.makePendingId()
         const pendingTurn = {
@@ -1022,6 +1088,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         this.activeHistoryTurnId = null
         this.activeUiRunSeq = null
       })
+    this.maybeRefocusAfterSend()
     // resolve NOW — the turn continues in the background (settled event saves)
     return 'accepted'
   }
@@ -1409,6 +1476,151 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.setState((prev) => ({ attachments: prev.attachments.filter((a) => a.id !== id) }))
   }
 
+  // ------------------------------------------------- Phase 3: pane surface + focus
+
+  isAnyModalOpen = (): boolean =>
+    !!this.state.fileModal || !!this.state.sessionPanelOpen || !!this.state.sessionRenameId || !!this.state.actionsMenuOpen || !!this.state.enginePickerOpen
+
+  getComposerTextarea = (): HTMLTextAreaElement | null =>
+    (this.surfaceRef.current && this.surfaceRef.current.querySelector('textarea.chat-input')) as HTMLTextAreaElement | null
+
+  focusComposerIfAllowed = (): boolean => {
+    if (!this.mounted) return false
+    if (this.props.ui && this.props.ui.sidebarTab !== 'AiChat') return false
+    if (this.isAnyModalOpen()) return false
+    const el = this.getComposerTextarea()
+    if (!el || !el.getClientRects().length) return false
+    el.focus()
+    return true
+  }
+
+  // One-shot consume of the tab-click focus request. Reads the Redux store
+  // directly (not props) so a callback scheduled before a React commit that
+  // is being held back still sees the live epoch and refuses to fire.
+  consumeFocusRequest = () => {
+    if (!this.mounted) return
+    const ui: any = (store.getState() as any)?.ui
+    if (!ui) return
+    const req = ui.aiChatFocusRequest || 0
+    if (req <= this.lastConsumedFocusRequest) return
+    this.lastConsumedFocusRequest = req
+    const epoch = ui.aiChatFocusRequestEpoch || 0
+    if (ui.sidebarTab !== 'AiChat' || epoch !== (ui.sidebarTabEpoch || 0)) return
+    this.pendingFocus = { req, epoch }
+    // First mount (antd lazy-mounts the pane) can beat layout: the textarea
+    // may have no client rects on the first tick. Retry a few frames while
+    // the pending request stays valid instead of dropping the focus.
+    const attemptFocus = (attempt: number) => {
+      if (!this.pendingFocus || this.pendingFocus.req !== req) return
+      const live: any = (store.getState() as any)?.ui
+      if (!live || live.sidebarTab !== 'AiChat' || (live.sidebarTabEpoch || 0) !== epoch) { this.pendingFocus = null; return }
+      if (this.isAnyModalOpen()) { this.pendingFocus = null; return }
+      if (this.focusComposerIfAllowed()) { this.pendingFocus = null; return }
+      if (attempt >= 8) { this.pendingFocus = null; return }
+      setTimeout(() => attemptFocus(attempt + 1), 50)
+    }
+    setTimeout(() => attemptFocus(0), 0)
+  }
+
+  clearSendFocusIntent = () => {
+    this.sendFocusIntent = null
+    if (this.sendFocusListenerBound) {
+      document.removeEventListener('focusin', this.onDocFocusIn, true)
+      this.sendFocusListenerBound = false
+    }
+  }
+
+  onDocFocusIn = (e: FocusEvent) => {
+    if (!this.sendFocusIntent) return
+    if (e.target === this.getComposerTextarea()) return
+    this.clearSendFocusIntent()
+  }
+
+  beginSendFocusIntent = (runSeq: number) => {
+    this.clearSendFocusIntent()
+    const ui: any = (store.getState() as any)?.ui
+    this.sendFocusIntent = { id: ++this.sendIntentSeq, runSeq, tabEpoch: ui?.sidebarTabEpoch || 0, baseSessionId: this.activeSessionId || null, ownSessionId: null }
+    document.addEventListener('focusin', this.onDocFocusIn, true)
+    this.sendFocusListenerBound = true
+  }
+
+  maybeRefocusAfterSend = () => {
+    const intent = this.sendFocusIntent
+    if (!intent) return
+    this.clearSendFocusIntent()
+    if (!this.mounted) return
+    const ui: any = (store.getState() as any)?.ui
+    if (!ui || ui.sidebarTab !== 'AiChat' || (ui.sidebarTabEpoch || 0) !== intent.tabEpoch) return
+    if (this.runSeq !== intent.runSeq) return
+    if (this.pendingFocus) return
+    if (this.isAnyModalOpen()) return
+    this.focusComposerIfAllowed()
+  }
+
+  isPaneEventAllowed = (e: React.SyntheticEvent, kind: 'paste' | 'drop'): boolean => {
+    const surface = this.surfaceRef.current
+    const target = e.target as Element | null
+    if (!surface || !target || !surface.contains(target as Node)) return false
+    if (this.isAnyModalOpen()) return false
+    const el = target as HTMLElement
+    if (el.isContentEditable) return false
+    const editable = el.closest ? el.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"],.CodeMirror') : null
+    if (kind === 'paste') return !editable
+    // drop: the composer textarea itself accepts file drops (existing
+    // behaviour); every other editable (hidden file input, CodeMirror,
+    // search/rename fields) keeps its native handling.
+    if (!editable) return true
+    return el.tagName === 'TEXTAREA' && el.classList.contains('chat-input')
+  }
+
+  onPanePaste = (e: React.ClipboardEvent) => {
+    if (!this.isPaneEventAllowed(e, 'paste')) return
+    const items = e.clipboardData && (e.clipboardData as any).items
+    if (!items) return
+    const files: File[] = []
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      if (it.kind === 'file') {
+        const f = it.getAsFile()
+        if (f) files.push(f)
+      }
+    }
+    if (!files.length) return
+    e.preventDefault()
+    const pastedText = e.clipboardData.getData('text/plain')
+    this.addAttachmentFiles(files)
+    if (pastedText) {
+      // outside the composer there is no selection: append at the end,
+      // same mixed-clipboard semantics as the composer paste path
+      this.setState((prev) => ({ aiPromptText: prev.aiPromptText + pastedText }))
+    }
+    this.focusComposerIfAllowed()
+  }
+
+  onPaneDragOver = (e: React.DragEvent) => {
+    const types = e.dataTransfer && e.dataTransfer.types
+    if (!types || !Array.from(types).includes('Files')) return
+    if (!this.isPaneEventAllowed(e, 'drop')) return
+    e.preventDefault()
+    if (!this.state.dragOver) this.setState({ dragOver: true })
+  }
+
+  onPaneDragLeave = (e: React.DragEvent) => {
+    const related = e.relatedTarget as Node | null
+    if (related && this.surfaceRef.current && this.surfaceRef.current.contains(related)) return
+    if (this.state.dragOver) this.setState({ dragOver: false })
+  }
+
+  onPaneDrop = (e: React.DragEvent) => {
+    const types = e.dataTransfer && e.dataTransfer.types
+    if (!types || !Array.from(types).includes('Files')) return
+    if (this.state.dragOver) this.setState({ dragOver: false })
+    if (!this.isPaneEventAllowed(e, 'drop')) return
+    e.preventDefault()
+    this.addAttachmentFiles(Array.from(e.dataTransfer.files || []))
+    this.focusComposerIfAllowed()
+  }
+
   onComposerPaste = (e: React.ClipboardEvent) => {
     const items = e.clipboardData && (e.clipboardData as any).items
     if (!items) return
@@ -1439,28 +1651,6 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       // text is inserted at the current composer selection.
       this.addAttachmentFiles(files)
     }
-  }
-
-  onComposerDragOver = (e: React.DragEvent) => {
-    // only react to real file drags — text selections dropped on the chat
-    // must do nothing at all (default behavior inserts them nowhere here)
-    const types = e.dataTransfer && e.dataTransfer.types
-    if (!types || !Array.from(types).includes('Files')) return
-    e.preventDefault()
-    this.setState({ dragOver: true })
-  }
-
-  onComposerDragLeave = () => {
-    this.setState({ dragOver: false })
-  }
-
-  onComposerDrop = (e: React.DragEvent) => {
-    const types = e.dataTransfer && e.dataTransfer.types
-    if (!types || !Array.from(types).includes('Files')) return // text selection — ignore silently
-    e.preventDefault()
-    this.setState({ dragOver: false })
-    const files = Array.from(e.dataTransfer.files || [])
-    this.addAttachmentFiles(files)
   }
 
   canSendNow = (): boolean => {
@@ -1600,7 +1790,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               key={p.label}
               className="ai-example-prompt"
               disabled={!!p.disabled}
-              onClick={() => p.runAgain ? window.dispatchEvent(new Event('uiv-play-current-macro')) : this.send(p.prompt || p.label)}
+              onClick={() => p.runAgain ? window.dispatchEvent(new Event('uiv-play-current-macro')) : this.send(p.prompt || p.label, undefined, undefined, { origin: 'user' })}
             >
               {p.label}
             </button>
@@ -1725,6 +1915,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     const showInterrupted = this.state.activeMeta && this.state.activeMeta.status === 'interrupted' && pendingTurn
     return (
       <>
+        <div
+          className="ai-chat-surface"
+          ref={this.surfaceRef}
+          onPaste={this.onPanePaste}
+          onDragOver={this.onPaneDragOver}
+          onDragLeave={this.onPaneDragLeave}
+          onDrop={this.onPaneDrop}
+        >
         <div className="ai-chat">
           <div className="ai-session-bar">
             <button
@@ -1876,15 +2074,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             </div>
           ) : null}
         </div>
-        <div
-          className="chat-footer"
-          onDragOver={this.onComposerDragOver}
-          onDragLeave={this.onComposerDragLeave}
-          onDrop={this.onComposerDrop}
-        >
-          {this.state.dragOver ? (
-            <div className="ai-attach-drop-overlay" role="status">{t('aiChat.attachDropOverlay')}</div>
-          ) : null}
+        <div className="chat-footer">
           <input
             ref={(el) => { this.attachFileInput = el }}
             type="file"
@@ -1940,12 +2130,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               // Enter sends, Shift+Enter inserts a newline
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
-                this.send()
+                this.send(undefined, undefined, undefined, { origin: 'user' })
               }
             }}
           />
           <div className="chat-actions">
-            <Dropdown trigger={['click']} placement="topLeft" menu={{
+            <Dropdown trigger={['click']} placement="topLeft" onOpenChange={(open) => this.setState({ actionsMenuOpen: open })} menu={{
               items: [
                 { key: 'attach', label: (<Tooltip title={t('aiChat.attachTooltip')}><span>{t('aiChat.attachMenuItem')}</span></Tooltip>) },
                 { key: 'new', label: this.state.processRunning ? t('aiChat.newChatRunning') : t('aiChat.newChat'), disabled: !this.state.isHydrated },
@@ -1967,7 +2157,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               </Button>
             </Dropdown>
             <div className="chat-model-control">
-              {!this.state.debugProviderChoice && !isFreeTierConsentPending(this.props.config) && <AIEnginePicker config={this.props.config} updateConfig={this.props.updateConfig} disabled={this.state.processRunning} />}
+              {!this.state.debugProviderChoice && !isFreeTierConsentPending(this.props.config) && <AIEnginePicker config={this.props.config} updateConfig={this.props.updateConfig} disabled={this.state.processRunning} onOpenChange={(open: boolean) => this.setState({ enginePickerOpen: open })} />}
             </div>
             {this.state.processRunning ? (
               <Tooltip title={t('aiChat.stopTitle')}>
@@ -1984,7 +2174,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                   type="primary"
                   disabled={!this.canSendNow()}
                   onClick={() => {
-                    this.send()
+                    this.send(undefined, undefined, undefined, { origin: 'user' })
                   }}
                 >
                   <FontAwesomeIcon icon={faArrowUp} />
@@ -1992,6 +2182,10 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               </Tooltip>
             )}
           </div>
+        </div>
+        {this.state.dragOver ? (
+          <div className="ai-attach-drop-overlay" role="status">{t('aiChat.attachDropOverlay')}</div>
+        ) : null}
         </div>
         {this.renderSessionPanel()}
         <Modal

@@ -251,7 +251,15 @@ class Sidepanel extends React.Component {
   // different macro mid-run is blocked where it actually happens, in the tree
   // (components/files/index.js).
   onChangeTab = (activeKey) => {
-    this.props.updateUI({ sidebarTab: activeKey })
+    // Phase 3: an explicit user click on AI Chat also mints a one-shot
+    // composer focus request (reducer stamps aiChatFocusRequestEpoch with
+    // the new tab epoch). Restore/auto-open paths call updateUI directly
+    // and never mint a request, so they never steal focus.
+    if (activeKey === 'AiChat') {
+      this.props.updateUI({ sidebarTab: activeKey, aiChatFocusRequest: (this.props.ui.aiChatFocusRequest || 0) + 1 })
+    } else {
+      this.props.updateUI({ sidebarTab: activeKey })
+    }
     this.props.updateConfig({ lastSidebarTab: activeKey })
   }
 

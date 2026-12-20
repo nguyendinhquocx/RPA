@@ -662,7 +662,20 @@ export default function reducer (state = initialState, action) {
       }
 
     case T.UPDATE_UI: {
-      return updateIn(['ui'], ui => ({...ui, ...action.data}), state)
+      const data = action.data || {}
+      return updateIn(['ui'], ui => {
+        const next = {...ui, ...data}
+        // Phase 3 focus fence: every sidebarTab change (click, restore,
+        // programmatic, batched) bumps the epoch so a focus request minted
+        // for an earlier transition can never match a later one.
+        if (data.sidebarTab !== undefined && data.sidebarTab !== ui.sidebarTab) {
+          next.sidebarTabEpoch = (ui.sidebarTabEpoch || 0) + 1
+        }
+        if (data.aiChatFocusRequest !== undefined) {
+          next.aiChatFocusRequestEpoch = next.sidebarTabEpoch || 0
+        }
+        return next
+      }, state)
     }
 
     case T.SET_EDITOR_ACTIVE_TAB: {

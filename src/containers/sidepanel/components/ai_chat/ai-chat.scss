@@ -1,6 +1,32 @@
 // AI chat tab layout: the tab pane (.full-height-pane) is a flex column that
 // fills the tab area — conversation scrolls, the composer is pinned below.
 
+// Phase 3 pane surface: wraps only .ai-chat + .chat-footer (session/file
+// modals render outside it) and carries pane-wide paste/drop + the overlay.
+.ai-chat-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+
+  // thin neutral overlay while a real file drag hovers the pane
+  > .ai-attach-drop-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px dashed #a5aab2;
+    color: #4b5563;
+    font-size: 13px;
+    pointer-events: none;
+  }
+}
+
 .ai-chat {
   flex: 1;
   min-height: 0;
@@ -382,22 +408,6 @@
     border-color: #a5aab2;
   }
 
-  // thin neutral overlay while a real file drag hovers the composer
-  .ai-attach-drop-overlay {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 20px;
-    background: rgba(255, 255, 255, 0.82);
-    border: 1px dashed #a5aab2;
-    color: #4b5563;
-    font-size: 13px;
-    pointer-events: none;
-  }
-
   // attachment chips — one ordered row, horizontal scroll at 260px panel
   .ai-attach-chips {
     display: flex;
@@ -741,12 +751,6 @@ html[data-theme='dark'] {
       border-color: #737b87;
     }
 
-    .ai-attach-drop-overlay {
-      background: rgba(42, 47, 56, 0.86);
-      border-color: #737b87;
-      color: #c9cdd4;
-    }
-
     .ai-attach-chip {
       border-color: #434b58;
       background: #353b46;
@@ -787,6 +791,12 @@ html[data-theme='dark'] {
       border-color: #e3e6ea;
       color: #20242b;
     }
+  }
+
+  .ai-chat-surface > .ai-attach-drop-overlay {
+    background: rgba(42, 47, 56, 0.86);
+    border-color: #737b87;
+    color: #c9cdd4;
   }
 }
 
