@@ -118,3 +118,12 @@ test('every draft-store name imported by the view is really exported by the draf
   }
   for (const name of names) assert.equal(typeof draft[name], 'function', `${name} must be exported by agent_context_draft`)
 })
+
+test('Files AGENTS row imports Tooltip (regression: undefined Tooltip blanked the sidebar)', () => {
+  const files = read('src/containers/sidepanel/components/files/index.js')
+  assert.match(files, /<Tooltip[\s>]/)
+  const m = files.match(/import\s*\{([^}]*)\}\s*from\s*'antd'/)
+  assert.ok(m, 'antd import block not found in files/index.js')
+  const names = m[1].split(',').map(s => s.trim()).filter(Boolean)
+  assert.ok(names.includes('Tooltip'), 'Tooltip must be imported from antd by files/index.js')
+})
