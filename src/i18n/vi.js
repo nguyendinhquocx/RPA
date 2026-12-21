@@ -206,6 +206,7 @@ export default {
     desktopFailed: '"${name}" gặp lỗi trong desktop app: ${error}',
     hiddenDuringReplay: 'Nội dung bị ẩn trong lúc chạy',
     skillsSection: 'Skills',
+    skillsAssetsFolder: 'assets',
     skillsEmpty: 'Chưa có skill nào trong thư mục skills.',
     skillsPartial: 'Danh sách file dài nên chỉ hiện một phần.',
     agentContextRowLabel: 'AGENTS.md',

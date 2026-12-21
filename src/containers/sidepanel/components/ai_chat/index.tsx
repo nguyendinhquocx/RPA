@@ -1580,9 +1580,38 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     if (this.isAnyModalOpen()) return
     const target = e.target as Element | null
     if (!target || !this.surfaceRef.current || !this.surfaceRef.current.contains(target as Node)) return
-    // Transcript clicks are not inert pane clicks: selecting/copying message
-    // text must keep working on the selection, not jump into the composer.
-    if (target.closest && target.closest('.ai-conversation')) return
+    // Message text is not inert pane either: selecting/copying must keep
+    // working on the selection, not jump into the composer. But the item is
+    // a full-width block, so judge by the actual text rects — whitespace
+    // beside/below the text on the same row still counts as empty pane.
+    const itemEl = target.closest ? target.closest('.ai-conversation-item') : null
+    if (itemEl) {
+      const x = e.clientX
+      const y = e.clientY
+      let onContent = false
+      // Judge by TEXT NODE rects only: a range over the item also returns
+      // the sender div's full-width block box, which would swallow the
+      // whitespace click this exists to allow.
+      const walker = document.createTreeWalker(itemEl, NodeFilter.SHOW_TEXT)
+      let textNode: Node | null
+      while (!onContent && (textNode = walker.nextNode())) {
+        const value = textNode.nodeValue || ''
+        const first = value.search(/\S/)
+        if (first < 0) continue
+        let last = value.length - 1
+        while (last > first && /\s/.test(value[last])) last--
+        const range = document.createRange()
+        // Trim trailing/leading whitespace (pre-wrap keeps it): rect must
+        // cover glyphs only, not the blank run after the last word.
+        range.setStart(textNode, first)
+        range.setEnd(textNode, last + 1)
+        for (const rect of Array.from(range.getClientRects())) {
+          if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) { onContent = true; break }
+        }
+        range.detach()
+      }
+      if (onContent) return
+    }
     const selection = typeof window !== 'undefined' ? window.getSelection() : null
     if (selection && !selection.isCollapsed && selection.toString()) return
     if (target.closest && target.closest('button, a, input, textarea, select, [contenteditable], .ant-dropdown, .ant-popover, .ant-modal, .CodeMirror')) return
@@ -1713,82 +1742,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     </div>
   )
 
-  // empty-chat welcome: what the assistant does, one-click example prompts,
-  // and — if the configured provider has no API key yet — a setup hint shown
-  // BEFORE the first send can fail on the missing key
+  // empty-chat state: intentionally minimal (owner UAT: no suggestion
+  // chips/intro). Only the transient free-tier confirmation and the
+  // missing-API-key setup hint render here.
   renderWelcome = () => {
     const providerConfig = getAIProviderConfig()
     const needsApiKey = providerConfig.provider !== 'local' && !providerConfig.apiKey
-
-    // context-aware starter prompts: with a macro loaded the chips work ON
-    // that macro (fix / explain / extend); without one they show what the
-    // assistant can create. Clicking sends directly.
-    const { editing } = this.props
-    const src = editing && editing.meta ? editing.meta.src : null
-    const hasCommands = !!(editing && editing.commands && editing.commands.length)
-    const macroLoaded = !!(src || hasCommands)
-    const macroName = src && src.name ? src.name : 'unsaved macro'
-
-    // did the loaded macro's last run fail? (same per-macro status the file
-    // tree and status bar use)
-    const extra = src && src.id && this.props.macrosExtra ? this.props.macrosExtra[src.id] : null
-    const lastRunFailed = !!(extra && (extra.status === MacroResultStatus.Error || extra.status === MacroResultStatus.ErrorInSub))
-    const logs = this.props.logs || []
-    const lastError = logs
-      .slice()
-      .reverse()
-      .find((log: any) => log.type === 'error' && !(log.options && log.options.ignored))
-    const lastErrorText = lastError && typeof lastError.text === 'string' ? lastError.text : null
-
-    const creationPrompts = [
-      {
-        label: t('chip.searchWiki'),
-        prompt: 'Search Wikipedia for "Solar cell".'
-      },
-      {
-        label: t('chip.extractStars'),
-        prompt:
-          'Extract the star count from https://github.com/A9T9/RPA and save it to a csv file with a date/time stamp.'
-      },
-      {
-        label: t('chip.fillForm'),
-        prompt:
-          'Fill out the Ui.Vision contact form with funny test data and submit it. Use subject [AI Test] so the team can filter these out.'
-      },
-      {
-        label: t('chip.downloadXModules'),
-        prompt: 'Download the 3 Ui.Vision XModules (Win, Mac, Linux) from https://ui.vision/rpa/x/download'
-      },
-      {
-        label: t('chip.runOcr'),
-        prompt: 'Go to ocr.space and run OCR on https://ui.vision/content/images/ui.vision.logo2.webp'
-      },
-      {
-        label: t('chip.whatCanYou'),
-        prompt: 'What kinds of tasks can you automate for me? Give a few concrete examples.'
-      }
-    ]
-
-    const examplePrompts = macroLoaded
-      ? [
-          lastRunFailed
-            ? {
-                label: t('chip.fixLastError', { name: macroName }),
-                prompt: `My macro "${macroName}" failed${lastErrorText ? ` with this error:\n${lastErrorText}` : ''}.\n\nPlease fix the current macro.`
-              }
-            : {
-                label: t('chip.runAgain', { name: macroName }),
-                runAgain: true
-              },
-          {
-            label: t('chip.explainMacro'),
-            prompt: 'Explain what the current macro does, step by step, in simple terms.'
-          },
-          // keep one creation example so "build something new" stays visible —
-          // randomly drawn from the pool (minus the informational last entry)
-          creationPrompts[Math.floor(this.welcomeChipSeed * (creationPrompts.length - 1))]
-        ]
-      : creationPrompts
 
     return (
       <div className="ai-welcome">
@@ -1797,21 +1756,6 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             <strong>{t('aiChat.welcomeReady1')}</strong> {t('aiChat.welcomeReady2')}
           </p>
         ) : null}
-        <p>
-          {t('aiChat.welcomeIntro')}
-        </p>
-        <div className="ai-example-prompts">
-          {examplePrompts.map((p: { label: string; prompt?: string; disabled?: boolean; runAgain?: boolean }) => (
-            <button
-              key={p.label}
-              className="ai-example-prompt"
-              disabled={!!p.disabled}
-              onClick={() => p.runAgain ? window.dispatchEvent(new Event('uiv-play-current-macro')) : this.send(p.prompt || p.label, undefined, undefined, { origin: 'user' })}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
         {needsApiKey ? (
           <p className="ai-key-hint">
             {t('aiChat.keyHint', { provider: providerConfig.label })}{' '}

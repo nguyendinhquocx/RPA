@@ -1,4 +1,4 @@
-import { FileMarkdownOutlined, FolderAddOutlined, ReloadOutlined } from '@ant-design/icons';
+import { FileMarkdownOutlined, FolderAddOutlined, FolderOpenOutlined, FolderOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Input, Modal, Tooltip, message } from 'antd';
 import keycode from 'keycode';
 import React from 'react';
@@ -52,7 +52,10 @@ class Files extends React.Component {
     folderToImport: '/',
     skillsTree: [],
     skillsAvailable: false,
-    skillsPartial: false
+    skillsPartial: false,
+    skillsRootOpen: false,
+    expandedSkills: {},
+    expandedAssets: {}
   }
 
   mounted = false
@@ -316,34 +319,64 @@ class Files extends React.Component {
     this.props.updateUI({ sidebarTab: 'Macro', agentContextView: false, skillFileView: `${slug}/${rel}` })
   }
 
+  toggleSkill = (slug) => {
+    this.setState(prev => ({ expandedSkills: { ...prev.expandedSkills, [slug]: !prev.expandedSkills[slug] } }))
+  }
+
+  toggleAssets = (slug) => {
+    this.setState(prev => ({ expandedAssets: { ...prev.expandedAssets, [slug]: !prev.expandedAssets[slug] } }))
+  }
+
+  // Tree-shaped like the macro folders (owner UAT round 2): collapsed by
+  // default, expand root -> skill -> assets on demand.
   renderSkillsSection () {
-    if (!this.state.skillsAvailable) {
-      return (
-        <div className="files-skills-section">
-          <div className="files-skills-header" aria-disabled="true">
-            <span>{t('files.skillsSection')}</span>
-            <button type="button" className="files-skills-reload" aria-label={t('files.reloadTitle')} onClick={this.loadSkills}><ReloadOutlined /></button>
-          </div>
-        </div>
-      )
-    }
+    const rootOpen = this.state.skillsRootOpen
     return (
       <div className="files-skills-section">
-        <div className="files-skills-header">
-          <span>{t('files.skillsSection')}</span>
+        <div className={this.state.skillsAvailable ? 'files-skills-header' : 'files-skills-header is-disabled'}>
+          <button type="button" className="files-skills-root-toggle" aria-expanded={rootOpen && this.state.skillsAvailable} onClick={() => this.setState(prev => ({ skillsRootOpen: !prev.skillsRootOpen }))}>
+            {rootOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
+            <span>{t('files.skillsSection')}</span>
+          </button>
           <button type="button" className="files-skills-reload" aria-label={t('files.reloadTitle')} onClick={this.loadSkills}><ReloadOutlined /></button>
         </div>
         {this.state.skillsPartial ? <div className="files-skills-empty">{t('files.skillsPartial')}</div> : null}
-        {this.state.skillsTree.length === 0 ? (
-          <div className="files-skills-empty">{t('files.skillsEmpty')}</div>
-        ) : this.state.skillsTree.map(skill => (
-          <div key={skill.slug} className="files-skill-group">
-            <div className="files-skill-slug">{skill.slug}</div>
-            {skill.files.map(rel => (
-              <button key={rel} type="button" className="files-skill-file" onClick={() => this.openSkillFile(skill.slug, rel)}>{rel}</button>
-            ))}
-          </div>
-        ))}
+        {rootOpen && this.state.skillsAvailable ? (
+          this.state.skillsTree.length === 0 ? (
+            <div className="files-skills-empty">{t('files.skillsEmpty')}</div>
+          ) : this.state.skillsTree.map(skill => {
+            const skillOpen = !!this.state.expandedSkills[skill.slug]
+            const assetsOpen = !!this.state.expandedAssets[skill.slug]
+            const directFiles = skill.files.filter(rel => !rel.startsWith('assets/'))
+            const assetFiles = skill.files.filter(rel => rel.startsWith('assets/'))
+            return (
+              <div key={skill.slug} className="files-skill-group">
+                <button type="button" className="files-skill-slug" aria-expanded={skillOpen} onClick={() => this.toggleSkill(skill.slug)}>
+                  {skillOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
+                  <span>{skill.slug}</span>
+                </button>
+                {skillOpen ? (
+                  <div className="files-skill-files">
+                    {directFiles.map(rel => (
+                      <button key={rel} type="button" className="files-skill-file" onClick={() => this.openSkillFile(skill.slug, rel)}>{rel}</button>
+                    ))}
+                    {assetFiles.length ? (
+                      <React.Fragment>
+                        <button type="button" className="files-skill-assets-toggle" aria-expanded={assetsOpen} onClick={() => this.toggleAssets(skill.slug)}>
+                          {assetsOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
+                          <span>{t('files.skillsAssetsFolder')}</span>
+                        </button>
+                        {assetsOpen ? assetFiles.map(rel => (
+                          <button key={rel} type="button" className="files-skill-file files-skill-asset-file" onClick={() => this.openSkillFile(skill.slug, rel)}>{rel.slice('assets/'.length)}</button>
+                        )) : null}
+                      </React.Fragment>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            )
+          })
+        ) : null}
       </div>
     )
   }
@@ -1021,20 +1054,17 @@ class Files extends React.Component {
       this.props.updateUI({ sidebarTab: 'Macro', agentContextView: true, skillFileView: null })
     }
     return (
-      <React.Fragment>
-        <Tooltip title={available ? t('files.agentContextRowHint') : t('files.agentContextNeedsXFile')}>
-          <button
-            type="button"
-            className="files-agent-context-row"
-            aria-disabled={!available}
-            onClick={open}
-          >
-            <FileMarkdownOutlined />
-            <span>{t('files.agentContextRowLabel')}</span>
-          </button>
-        </Tooltip>
-        {this.renderSkillsSection()}
-      </React.Fragment>
+      <Tooltip title={available ? t('files.agentContextRowHint') : t('files.agentContextNeedsXFile')}>
+        <button
+          type="button"
+          className="files-agent-context-row"
+          aria-disabled={!available}
+          onClick={open}
+        >
+          <FileMarkdownOutlined />
+          <span>{t('files.agentContextRowLabel')}</span>
+        </button>
+      </Tooltip>
     )
   }
 
@@ -1052,16 +1082,15 @@ class Files extends React.Component {
 
   render () {
     if (!this.props.shouldLoadResources) {
-      return <div className="files-tree-view-container">{this.renderAgentContextRow()}{this.renderShowListAction()}</div>
+      return <div className="files-tree-view-container">{this.renderAgentContextRow()}{this.renderSkillsSection()}{this.renderShowListAction()}</div>
     }
 
     if (this.props.isPlaying && this.props.macros.length > config.performanceLimit.fileCount) {
-      return <div className="files-tree-view-container">{this.renderAgentContextRow()}<div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div></div>
+      return <div className="files-tree-view-container">{this.renderAgentContextRow()}{this.renderSkillsSection()}<div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div></div>
     }
 
     return (
       <div className="files-tree-view-container">
-        {this.renderAgentContextRow()}
         <input
           multiple
           type="file"
@@ -1098,6 +1127,8 @@ class Files extends React.Component {
             </Button>
           ) : null}
         </div>
+        {this.renderAgentContextRow()}
+        {this.renderSkillsSection()}
         {this.renderMacros()}
         {this.renderRenameModal()}
       </div>
