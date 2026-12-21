@@ -200,18 +200,28 @@ export function createAgentContextService(deps: any = {}): AgentContextService {
     }
   }
 
-  const backupText = async (snapshot: Extract<HomeSnapshot, { available: true }>, kind: 'context' | 'skills', slug: string | null, content: string): Promise<void> => {
-    const relativeDir = kind === 'context' ? '.rpa-trash/context' : `.rpa-trash/skills-backup/${slug}`
+  const backupText = async (snapshot: Extract<HomeSnapshot, { available: true }>, kind: 'context' | 'skills', slug: string | null, content: string, backupRel?: string): Promise<void> => {
+    // With backupRel (raw skill-file writes) backups keep their file identity:
+    // mirrored subdir + `<stamp>-<basename>.bak`, retention scoped per file.
+    const relativeDir = kind === 'context'
+      ? '.rpa-trash/context'
+      : backupRel
+        ? `.rpa-trash/skills-backup/${slug}${pathApi.dirname(backupRel) !== '.' ? `/${pathApi.dirname(backupRel)}` : ''}`
+        : `.rpa-trash/skills-backup/${slug}`
     const dir = resolveInHome(snapshot, relativeDir)
     try {
       await ensureDirAt(snapshot, dir)
       const stamp = `${Date.now()}-${++backupSeq}`
-      const name = kind === 'context' ? `AGENTS.${stamp}.bak` : `${stamp}.md`
+      const name = kind === 'context' ? `AGENTS.${stamp}.bak` : backupRel ? `${stamp}-${pathApi.basename(backupRel)}.bak` : `${stamp}.md`
       await writeAt(snapshot, pathApi.join(dir, name), content)
       if (kind === 'context') await keepLatestBackups(snapshot, dir)
       else {
         const response = await fs.getEntries({ path: dir, extensions: [], brief: false })
-        const entries = (response && response.entries || []).filter((entry: any) => entry && !entry.isDirectory && /^\d+-\d+\.md$/.test(String(entry.name || ''))).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)))
+        const nameRe = backupRel ? /^\d+-\d+-.+\.bak$/ : /^\d+-\d+\.md$/
+        const backupBase = backupRel ? pathApi.basename(backupRel) : null
+        // Exact basename capture after `<stamp>-<seq>-`: endsWith would let
+        // `foo-a.js` backups be pruned by `a.js` writes (suffix collision).
+        const entries = (response && response.entries || []).filter((entry: any) => entry && !entry.isDirectory && nameRe.test(String(entry.name || '')) && (!backupRel || (String(entry.name || '').match(/^\d+-\d+-(.+)\.bak$/) || [])[1] === backupBase)).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)))
         for (const entry of entries.slice(0, Math.max(0, entries.length - AGENTS_BACKUP_KEEP))) {
           assertSnapshot(snapshot)
           await fs.deleteFile({ path: pathApi.join(dir, entry.name) })
@@ -240,8 +250,12 @@ export function createAgentContextService(deps: any = {}): AgentContextService {
   const listSkillsFor = async (snapshot: Extract<HomeSnapshot, { available: true }>): Promise<{ skills: any[]; skipped: number }> => {
     const root = resolveInHome(snapshot, 'skills')
     if (!(await fs.directoryExists({ path: root }))) return { skills: [], skipped: 0 }
-    const rawDirs = await fs.getDirectories({ path: root })
-    const names = (Array.isArray(rawDirs) ? rawDirs : []).map(pathEntryName).filter(Boolean).sort()
+    // List via getFileSystemEntries (the API the macro tree uses daily);
+    // getDirectories' native return shape was never verified against the
+    // real host and yielded an empty catalog in Brave UAT.
+    const listing = await fs.getFileSystemEntries({ path: root })
+    const rawNames = listing && Array.isArray(listing.entries) ? listing.entries : []
+    const names = rawNames.map(pathEntryName).filter(Boolean).sort()
     const uniqueNames = Array.from(new Set(names))
     let skipped = 0
     const skills: any[] = []
@@ -345,6 +359,91 @@ export function createAgentContextService(deps: any = {}): AgentContextService {
       const actualSize = utf8Length(content)
       if (actualSize > SKILL_ASSET_READ_CAP_BYTES) throw makeError('skill-asset-too-large', `Skill asset grew to ${actualSize} bytes while reading; content was discarded.`)
       return { name: slug, path: `${slug}/${rel}`, revision: await sha256Hex(content), content, size: actualSize }
+    },
+    async listSkillTree() {
+      const snapshot = getHomeSnapshot()
+      if (!snapshot.available) return { available: false, skills: [] as any[], partial: false, errors: 0 }
+      const root = resolveInHome(snapshot, 'skills')
+      if (!(await fs.directoryExists({ path: root }))) return { available: true, skills: [] as any[], partial: false, errors: 0 }
+      const listing = await fs.getFileSystemEntries({ path: root })
+      const names = (listing && Array.isArray(listing.entries) ? listing.entries : []).map(pathEntryName).filter(Boolean).sort()
+      const skills: any[] = []
+      let attempted = 0
+      // Bounded scan: shared stat budget + per-directory entry cap so a
+      // pathological skills folder cannot stall the Files tab; anything cut
+      // short surfaces as partial=true instead of silently vanishing.
+      let statBudget = 600
+      let partial = false
+      let errors = 0
+      const statEntry = async (p: string) => {
+        if (statBudget-- <= 0) { partial = true; return null }
+        try { return await fs.getFileSystemEntryInfo({ path: p }) } catch (e) { errors++; return null }
+      }
+      for (const slug of names) {
+        if (slug.startsWith('.')) continue
+        try { validateSlug(slug) } catch (e) { continue }
+        if (skills.length >= CATALOG_MAX_SKILLS || attempted++ >= 200) { partial = true; break }
+        const files: string[] = []
+        const addFile = (rel: string) => { try { validateSkillAssetPath(rel); files.push(rel) } catch (e) { /* unsupported extension */ } }
+        try {
+          const dirPath = resolveInHome(snapshot, `skills/${slug}`)
+          const dirInfo = await statEntry(dirPath)
+          if (!dirInfo || !dirInfo.isDirectory) continue
+          const collect = async (dir: string, prefix: string) => {
+            const inner = await fs.getFileSystemEntries({ path: dir })
+            const innerNames = (inner && Array.isArray(inner.entries) ? inner.entries : []).map(pathEntryName).filter(Boolean).sort()
+            if (innerNames.length > 200) partial = true
+            for (const name of innerNames.slice(0, 200)) {
+              const info = await statEntry(resolveInHome(snapshot, `skills/${slug}/${prefix}${name}`))
+              if (info && !info.isDirectory) addFile(`${prefix}${name}`)
+            }
+          }
+          await collect(dirPath, '')
+          const assetsPath = resolveInHome(snapshot, `skills/${slug}/assets`)
+          if (await fs.directoryExists({ path: assetsPath })) await collect(assetsPath, 'assets/')
+        } catch (e) { errors++ }
+        files.sort((a, b) => (a === 'SKILL.md' ? -1 : b === 'SKILL.md' ? 1 : a.localeCompare(b)))
+        if (files.length) skills.push({ slug, files })
+      }
+      return { available: true, skills, partial, errors }
+    },
+    async writeSkillFile(name: string, relativePath: string, content: string, expectedRevision: string | null, expectedHomeKey?: string | null) {
+      try {
+        const snapshot = getHomeSnapshot()
+        if (!snapshot.available) throw makeError('agents-md-requires-xfile', 'Skills require XFile (Hard Drive) storage.')
+        // Fail closed when the caller captured a different home (e.g. a
+        // queued UI save whose home switched while it waited): never let
+        // content captured under home A land under home B.
+        if (expectedHomeKey != null && snapshot.homeKey !== expectedHomeKey) throw makeError('home-changed', 'XFile home changed before the write started; nothing was written.')
+        if (typeof content !== 'string') throw makeError('invalid-content', 'Skill file content must be a string.')
+        if (utf8Length(content) > SKILL_FILE_CAP_BYTES) throw makeError('skill-too-large', `Skill file writes are limited to ${SKILL_FILE_CAP_BYTES} bytes.`)
+        const slug = validateSlug(name)
+        const rel = validateSkillAssetPath(relativePath)
+        return await withContextLock(async () => {
+          assertSnapshot(snapshot)
+          const target = resolveInHome(snapshot, `skills/${slug}/${rel}`)
+          let current: any = { exists: false, revision: null, content: '' }
+          if (await fs.fileExists({ path: target })) {
+            const info = await fs.getFileSystemEntryInfo({ path: target })
+            const existingSize = Number(info && info.length)
+            if (!Number.isFinite(existingSize) || existingSize < 0) throw makeError('skill-asset-size-unknown', 'Could not determine existing skill file size safely.')
+            if (existingSize > SKILL_ASSET_READ_CAP_BYTES) throw makeError('skill-asset-too-large', 'Existing skill file is too large to revision-check safely.')
+            const existing = unwrapText(await fs.readAllTextCompat({ path: target }), 'skill-read-failed', 'Could not read existing skill file.')
+            current = { exists: true, content: existing, revision: await sha256Hex(existing) }
+          }
+          if (current.revision !== expectedRevision) throw makeError('stale-revision', `stale-revision (current: ${current.revision}) — reload the file then retry.`)
+          if (current.exists) await backupText(snapshot, 'skills', slug, current.content, rel)
+          await ensureDirAt(snapshot, pathApi.dirname(target))
+          await writeAt(snapshot, target, content)
+          const actual = unwrapText(await fs.readAllTextCompat({ path: target }), 'skill-read-failed', 'Could not verify written skill file.')
+          if (actual !== content) throw makeError('skill-write-verification-failed', 'Skill file read-back did not match the requested content.')
+          skillsDirty = true
+          emit({ type: 'skills', homeKey: snapshot.homeKey })
+          return { name: slug, path: `${slug}/${rel}`, revision: await sha256Hex(actual) }
+        }, lockApi)
+      } finally {
+        skillsDirty = true
+      }
     },
     async writeSkill(input: any) {
       try {
@@ -488,6 +587,8 @@ export type AgentContextService = {
   writeAgentContext: (content: string, options: { expectedRevision: string | null }) => Promise<AgentContextResult>
   updateAgentContext: (input: any) => Promise<AgentContextResult>
   readSkill: (name: string, relativePath?: string) => Promise<any>
+  listSkillTree: () => Promise<any>
+  writeSkillFile: (name: string, relativePath: string, content: string, expectedRevision: string | null, expectedHomeKey?: string | null) => Promise<any>
   writeSkill: (input: any) => Promise<any>
   deleteSkill: (input: any) => Promise<any>
   restoreSkill: (trashId: string) => Promise<any>

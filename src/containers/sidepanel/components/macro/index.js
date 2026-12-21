@@ -16,6 +16,7 @@ import SourceView from './source_view'
 import ScriptView from './script_view'
 import DevToolbar from './dev_toolbar'
 import AgentContextView from './agent_context_view'
+import SkillFileView from './skill_file_view'
 
 // View routing of the Macro tab.
 //
@@ -83,6 +84,13 @@ class Macro extends React.Component {
         </div>
       )
     }
+    if (this.props.skillFileView) {
+      return (
+        <div className="macro-table-container agent-context-container">
+          <SkillFileView path={this.props.skillFileView} />
+        </div>
+      )
+    }
     const devMode = !!this.props.devMode
     const jsFirst = !!this.props.jsFirst
 
@@ -136,6 +144,7 @@ export default connect(
   state => ({
     activeTab: state.editor.activeTab,
     agentContextView: !!(state.ui && state.ui.agentContextView),
+    skillFileView: (state.ui && state.ui.skillFileView) || null,
     sourceErrMsg: state.editor.editingSource.error,
     devMode: state.config.sidebarDevMode,
     editing: state.editor.editing,

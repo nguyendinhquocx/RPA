@@ -250,6 +250,16 @@ class Sidepanel extends React.Component {
   // while a long macro plays is the point of having the tab. Loading a
   // different macro mid-run is blocked where it actually happens, in the tree
   // (components/files/index.js).
+  onClickTab = (activeKey) => {
+    // Clicking the already-active AI Chat tab still means "take me to the
+    // composer": antd onChange never fires for the active tab, so mint the
+    // focus request here (epoch unchanged, reducer stamps it current). A
+    // real tab switch keeps using onChangeTab's mint with the new epoch.
+    if (activeKey === 'AiChat' && this.props.ui.sidebarTab === 'AiChat') {
+      this.props.updateUI({ aiChatFocusRequest: (this.props.ui.aiChatFocusRequest || 0) + 1 })
+    }
+  }
+
   onChangeTab = (activeKey) => {
     // Phase 3: an explicit user click on AI Chat also mints a one-shot
     // composer focus request (reducer stamps aiChatFocusRequestEpoch with
@@ -992,6 +1002,7 @@ class Sidepanel extends React.Component {
             defaultActiveKey="Files"
             activeKey={this.props.ui.sidebarTab || 'Files'}
             onChange={this.onChangeTab}
+            onTabClick={this.onClickTab}
             tabBarExtraContent={{ right: this.showDesktopIcon() }}
             items={[
               {
@@ -1001,6 +1012,10 @@ class Sidepanel extends React.Component {
               },
               {
                 key: 'Macro',
+                // AGENTS.md editor (absolute-positioned CodeMirror) needs the
+                // definite-height pane chain; the macro IDE keeps its own flow
+                // layout when the agent-context view is off.
+                className: this.props.ui && (this.props.ui.agentContextView || this.props.ui.skillFileView) ? 'full-height-pane' : undefined,
                 // the AI badge lives in the status bar while the agent drives
                 // a run; on the tab it reads as "Macro · AI" so the user sees
                 // why the tab switched and the macro plays "by itself"

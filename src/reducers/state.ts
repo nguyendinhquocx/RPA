@@ -149,6 +149,7 @@ export type UIConfig = {
   // Pre-added for P2 (AGENTS.md view) and P3 (composer focus) so neither
   // phase has to edit this file concurrently (SPEC-2026-12-20 P2/P3).
   agentContextView?: boolean;
+  skillFileView?: string | null;
   sidebarTabEpoch?: number;
   aiChatFocusRequest?: number;
   aiChatFocusRequestEpoch?: number;
@@ -250,6 +251,7 @@ export const initialState: State = {
   ui: {
     focusArea: FocusArea.Unknown,
     agentContextView: false,
+    skillFileView: null,
     sidebarTabEpoch: 0,
     aiChatFocusRequest: 0,
     aiChatFocusRequestEpoch: 0

@@ -49,8 +49,14 @@ class Files extends React.Component {
   state = {
     showRename: false,
     rename: '',
-    folderToImport: '/'
+    folderToImport: '/',
+    skillsTree: [],
+    skillsAvailable: false,
+    skillsPartial: false
   }
+
+  mounted = false
+  skillsLoadSeq = 0
 
   unbindKeydown = () => {}
   // unbindScroll = () => {}
@@ -105,14 +111,14 @@ class Files extends React.Component {
       // whole script, gaps included.
       if (this.props.status !== C.APP_STATUS.NORMAL || isScriptRunning())  return resolve(false)
       if (this.props.editing.meta.src && this.props.editing.meta.src.id === id) {
-        this.props.updateUI({ agentContextView: false })
+        this.props.updateUI({ agentContextView: false, skillFileView: null })
         return resolve(true)
       }
 
       const go = () => Promise.resolve(this.props.editTestCase(id))
         .then(result => {
           if (result === false) return resolve(false)
-          this.props.updateUI({ agentContextView: false })
+          this.props.updateUI({ agentContextView: false, skillFileView: null })
           resolve(true)
         })
         .catch(e => {
@@ -279,8 +285,67 @@ class Files extends React.Component {
   }
 
   componentDidMount () {
+    this.mounted = true
     this.bindKeydown()
     this.applyTreeViewScrollTop()
+    this.loadSkills()
+  }
+
+  componentWillUnmount () {
+    this.mounted = false
+  }
+
+  loadSkills = () => {
+    const seq = ++this.skillsLoadSeq
+    getAgentContextService().listSkillTree()
+      .then(tree => {
+        if (this.mounted && seq === this.skillsLoadSeq) this.setState({ skillsAvailable: !!(tree && tree.available), skillsTree: (tree && tree.skills) || [], skillsPartial: !!(tree && tree.partial) })
+      })
+      .catch(() => {
+        if (this.mounted && seq === this.skillsLoadSeq) this.setState({ skillsAvailable: false, skillsTree: [], skillsPartial: false })
+      })
+  }
+
+  componentDidUpdate (prevProps) {
+    // Storage backend/home changes arrive via config; refresh the skills
+    // tree then instead of leaving a stale (or permanently disabled) list.
+    if (prevProps.config !== this.props.config) this.loadSkills()
+  }
+
+  openSkillFile = (slug, rel) => {
+    this.props.updateUI({ sidebarTab: 'Macro', agentContextView: false, skillFileView: `${slug}/${rel}` })
+  }
+
+  renderSkillsSection () {
+    if (!this.state.skillsAvailable) {
+      return (
+        <div className="files-skills-section">
+          <div className="files-skills-header" aria-disabled="true">
+            <span>{t('files.skillsSection')}</span>
+            <button type="button" className="files-skills-reload" aria-label={t('files.reloadTitle')} onClick={this.loadSkills}><ReloadOutlined /></button>
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div className="files-skills-section">
+        <div className="files-skills-header">
+          <span>{t('files.skillsSection')}</span>
+          <button type="button" className="files-skills-reload" aria-label={t('files.reloadTitle')} onClick={this.loadSkills}><ReloadOutlined /></button>
+        </div>
+        {this.state.skillsPartial ? <div className="files-skills-empty">{t('files.skillsPartial')}</div> : null}
+        {this.state.skillsTree.length === 0 ? (
+          <div className="files-skills-empty">{t('files.skillsEmpty')}</div>
+        ) : this.state.skillsTree.map(skill => (
+          <div key={skill.slug} className="files-skill-group">
+            <div className="files-skill-slug">{skill.slug}</div>
+            {skill.files.map(rel => (
+              <button key={rel} type="button" className="files-skill-file" onClick={() => this.openSkillFile(skill.slug, rel)}>{rel}</button>
+            ))}
+          </div>
+        ))}
+      </div>
+    )
   }
 
   bindKeydown () {
@@ -953,20 +1018,23 @@ class Files extends React.Component {
         message.warning(t('files.agentContextNeedsXFile'))
         return
       }
-      this.props.updateUI({ sidebarTab: 'Macro', agentContextView: true })
+      this.props.updateUI({ sidebarTab: 'Macro', agentContextView: true, skillFileView: null })
     }
     return (
-      <Tooltip title={available ? t('files.agentContextRowHint') : t('files.agentContextNeedsXFile')}>
-        <button
-          type="button"
-          className="files-agent-context-row"
-          aria-disabled={!available}
-          onClick={open}
-        >
-          <FileMarkdownOutlined />
-          <span>{t('files.agentContextRowLabel')}</span>
-        </button>
-      </Tooltip>
+      <React.Fragment>
+        <Tooltip title={available ? t('files.agentContextRowHint') : t('files.agentContextNeedsXFile')}>
+          <button
+            type="button"
+            className="files-agent-context-row"
+            aria-disabled={!available}
+            onClick={open}
+          >
+            <FileMarkdownOutlined />
+            <span>{t('files.agentContextRowLabel')}</span>
+          </button>
+        </Tooltip>
+        {this.renderSkillsSection()}
+      </React.Fragment>
     )
   }
 

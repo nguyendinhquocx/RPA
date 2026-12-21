@@ -205,6 +205,9 @@ export default {
     desktopCompleted: '"${name}" đã chạy xong trong desktop app',
     desktopFailed: '"${name}" gặp lỗi trong desktop app: ${error}',
     hiddenDuringReplay: 'Nội dung bị ẩn trong lúc chạy',
+    skillsSection: 'Skills',
+    skillsEmpty: 'Chưa có skill nào trong thư mục skills.',
+    skillsPartial: 'Danh sách file dài nên chỉ hiện một phần.',
     agentContextRowLabel: 'AGENTS.md',
     agentContextRowHint: 'Mở quy tắc dài hạn của agent trong thư mục XFile home',
     agentContextNeedsXFile: 'AGENTS.md và Skills cần chế độ lưu trữ ổ cứng (XFile).'
@@ -229,6 +232,11 @@ export default {
     needsXFile: 'AGENTS.md và Skills chỉ dùng được với lưu trữ ổ cứng (XFile). Chuyển chế độ lưu trữ rồi mở lại.',
     homeChanged: 'Thư mục XFile home đã đổi trong lúc thao tác. Không có thêm thay đổi nào được ghi.',
     draftOtherHome: 'Còn bản nháp chưa lưu ở XFile home khác; bản nháp đó vẫn được giữ khi bạn quay lại.'
+  },
+
+  skillFile: {
+    loadFailed: 'Không đọc được file skill này. Kiểm tra file còn tồn tại và kết nối XFile rồi thử lại.',
+    close: 'Đóng'
   },
 
   ctx: {

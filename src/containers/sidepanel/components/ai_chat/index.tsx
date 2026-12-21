@@ -1573,6 +1573,22 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     return el.tagName === 'TEXTAREA' && el.classList.contains('chat-input')
   }
 
+  onSurfaceClick = (e: React.MouseEvent) => {
+    // Explicit click on inert pane area focuses the composer (Telegram-style:
+    // owner UAT 2026-12-21 — click empty pane then type). Controls keep
+    // their own clicks; any open modal/popover state blocks the focus.
+    if (this.isAnyModalOpen()) return
+    const target = e.target as Element | null
+    if (!target || !this.surfaceRef.current || !this.surfaceRef.current.contains(target as Node)) return
+    // Transcript clicks are not inert pane clicks: selecting/copying message
+    // text must keep working on the selection, not jump into the composer.
+    if (target.closest && target.closest('.ai-conversation')) return
+    const selection = typeof window !== 'undefined' ? window.getSelection() : null
+    if (selection && !selection.isCollapsed && selection.toString()) return
+    if (target.closest && target.closest('button, a, input, textarea, select, [contenteditable], .ant-dropdown, .ant-popover, .ant-modal, .CodeMirror')) return
+    this.focusComposerIfAllowed()
+  }
+
   onPanePaste = (e: React.ClipboardEvent) => {
     if (!this.isPaneEventAllowed(e, 'paste')) return
     const items = e.clipboardData && (e.clipboardData as any).items
@@ -1918,6 +1934,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         <div
           className="ai-chat-surface"
           ref={this.surfaceRef}
+          onClick={this.onSurfaceClick}
           onPaste={this.onPanePaste}
           onDragOver={this.onPaneDragOver}
           onDragLeave={this.onPaneDragLeave}

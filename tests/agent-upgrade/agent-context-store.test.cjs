@@ -61,6 +61,7 @@ function createFakeFs() {
     async deleteFile({ path: p }) { return files.delete(p) },
     async removeDirectory({ path: p }) { dirs.delete(p); return true },
     async getDirectories({ path: p }) { return directEntries(p).filter(entry => entry.isDirectory).map(entry => entry.name) },
+    async getFileSystemEntries({ path: p }) { return { errorCode: 0, entries: directEntries(p).map(entry => entry.name) } },
     async getEntries({ path: p }) { return { errorCode: 0, entries: directEntries(p) } }
   }
 }
@@ -224,4 +225,81 @@ test('catalog cap counts only valid skills: junk dirs ahead cannot crowd out a r
   fakeFs.files.set('/home/skills/good-one/SKILL.md', '---\nname: "good-one"\ndescription: "Valid skill"\n---\n\nBody\n')
   const snapshot = await service.refreshPromptSnapshot()
   assert.match(snapshot.skillsBlock, /good-one — Valid skill/)
+})
+
+test('catalog listing uses getFileSystemEntries names; plain files in skills root are ignored', async () => {
+  const { service, fakeFs } = loadService()
+  fakeFs.files.set('/home/skills/README.txt', 'not a skill')
+  await fakeFs.ensureDir({ path: '/home/skills/good-two' })
+  fakeFs.files.set('/home/skills/good-two/SKILL.md', '---\nname: "good-two"\ndescription: "Second valid"\n---\n\nBody\n')
+  const snapshot = await service.refreshPromptSnapshot()
+  assert.match(snapshot.skillsBlock, /good-two — Second valid/)
+  assert.doesNotMatch(snapshot.skillsBlock, /README/)
+})
+
+test('listSkillTree enumerates skill files and writeSkillFile roundtrips with revision guard', async () => {
+  const { service, fakeFs } = loadService()
+  await fakeFs.ensureDir({ path: '/home/skills/demo/assets' })
+  fakeFs.files.set('/home/skills/demo/SKILL.md', '---\nname: "demo"\ndescription: "Demo"\n---\n\nBody\n')
+  fakeFs.files.set('/home/skills/demo/assets/tool.js', 'console.log(1)')
+  fakeFs.files.set('/home/skills/demo/evil.exe', 'MZ')
+  const tree = await service.listSkillTree()
+  assert.equal(tree.available, true)
+  assert.deepEqual(JSON.parse(JSON.stringify(tree.skills)), [{ slug: 'demo', files: ['SKILL.md', 'assets/tool.js'] }])
+  const read = await service.readSkill('demo', 'assets/tool.js')
+  await service.writeSkillFile('demo', 'assets/tool.js', 'console.log(2)', read.revision)
+  assert.equal((await service.readSkill('demo', 'assets/tool.js')).content, 'console.log(2)')
+  await assert.rejects(service.writeSkillFile('demo', 'assets/tool.js', 'x', read.revision), e => e.code === 'stale-revision')
+  await assert.rejects(service.writeSkillFile('demo', '../outside.md', 'x', null), e => e.code === 'invalid-skill-path')
+  await assert.rejects(service.writeSkillFile('Bad Slug', 'SKILL.md', 'x', null))
+  // Wrong-home capture fails closed and writes nothing (queued-save race).
+  const before = (await service.readSkill('demo', 'assets/tool.js')).content
+  await assert.rejects(service.writeSkillFile('demo', 'assets/tool.js', 'console.log(3)', read.revision, 'some-other-home'), e => e.code === 'home-changed')
+  assert.equal((await service.readSkill('demo', 'assets/tool.js')).content, before)
+})
+
+test('listSkillTree caps entries and reports partial instead of stalling', async () => {
+  const { service, fakeFs } = loadService()
+  await fakeFs.ensureDir({ path: '/home/skills/big/assets' })
+  fakeFs.files.set('/home/skills/big/SKILL.md', '---\nname: "big"\ndescription: "Big"\n---\n\nBody\n')
+  for (let i = 0; i < 250; i++) fakeFs.files.set(`/home/skills/big/assets/f${String(i).padStart(3, '0')}.txt`, 'x')
+  const tree = await service.listSkillTree()
+  assert.equal(tree.partial, true)
+  const big = (tree.skills || []).find(s => s.slug === 'big')
+  assert.ok(big, 'big skill present')
+  assert.ok(big.files.length <= 201, `expected capped files, got ${big.files.length}`)
+  assert.ok(big.files.includes('SKILL.md'))
+})
+
+test('writeSkillFile backups keep per-file identity (SKILL.md vs assets)', async () => {
+  const { service, fakeFs } = loadService()
+  await fakeFs.ensureDir({ path: '/home/skills/demo/assets' })
+  fakeFs.files.set('/home/skills/demo/SKILL.md', 'v1-skill')
+  fakeFs.files.set('/home/skills/demo/assets/tool.js', 'v1-tool')
+  const skillRead = await service.readSkill('demo')
+  await service.writeSkillFile('demo', 'SKILL.md', 'v2-skill', skillRead.revision)
+  const toolRead = await service.readSkill('demo', 'assets/tool.js')
+  await service.writeSkillFile('demo', 'assets/tool.js', 'v2-tool', toolRead.revision)
+  const backupPaths = Array.from(fakeFs.files.keys()).filter(p => p.includes('.rpa-trash/skills-backup/demo/'))
+  assert.ok(backupPaths.some(p => p.endsWith('-SKILL.md.bak')), backupPaths.join(','))
+  assert.ok(backupPaths.some(p => p.includes('/assets/') && p.endsWith('-tool.js.bak')), backupPaths.join(','))
+  const skillBackup = backupPaths.find(p => p.endsWith('-SKILL.md.bak'))
+  assert.equal(fakeFs.files.get(skillBackup), 'v1-skill')
+})
+
+test('backup retention is scoped per basename (other asset backup survives pruning)', async () => {
+  const { service, fakeFs } = loadService()
+  await fakeFs.ensureDir({ path: '/home/skills/demo/assets' })
+  fakeFs.files.set('/home/skills/demo/assets/a.js', 'a0')
+  fakeFs.files.set('/home/skills/demo/assets/b.js', 'b0')
+  fakeFs.files.set('/home/skills/demo/assets/foo-a.js', 'fa0')
+  const writeFresh = async (rel, text) => { const r = await service.readSkill('demo', rel); await service.writeSkillFile('demo', rel, text, r.revision) }
+  await writeFresh('assets/b.js', 'b1')
+  await writeFresh('assets/foo-a.js', 'fa1')
+  for (let i = 1; i <= 6; i++) await writeFresh('assets/a.js', `a${i}`)
+  const backups = Array.from(fakeFs.files.keys()).filter(p => p.includes('.rpa-trash/skills-backup/demo/assets/'))
+  assert.ok(backups.some(p => p.endsWith('-b.js.bak')), backups.join(','))
+  assert.ok(backups.some(p => /foo-a\.js\.bak$/.test(p)), backups.join(','))
+  assert.equal(backups.filter(p => /^\d+-\d+-a\.js\.bak$/.test(p.split('/').pop())).length, 5)
+  assert.equal(backups.filter(p => /^\d+-\d+-foo-a\.js\.bak$/.test(p.split('/').pop())).length, 1)
 })

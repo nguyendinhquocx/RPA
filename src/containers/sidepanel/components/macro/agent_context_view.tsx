@@ -294,6 +294,9 @@ class AgentContextView extends React.Component<any, any> {
               onChange={this.onChange}
               editorDidMount={(editor: any) => {
                 this.editor = editor
+                // UnControlled keeps only its initial value; never trust it over
+                // the draft text that mounted this editor.
+                if (editor.getValue && editor.getValue() !== text) editor.setValue(text)
                 editor.getWrapperElement().setAttribute('aria-label', t('agentContext.title'))
                 editor.on('focus', this.onEditorFocus)
                 editor.on('blur', this.onEditorBlur)
