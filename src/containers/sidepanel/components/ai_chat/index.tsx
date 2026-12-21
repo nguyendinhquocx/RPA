@@ -1258,23 +1258,31 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     }
   }
 
-  // Clear only visible rows. While a turn is running, allocate a newer durable
-  // order but deliberately omit pendingId so its checkpoint remains intact.
-  clearChat = async () => {
-    if (!this.reserveTransition('clear')) return
-    try {
-      if (!this.hydrated) await this.readyPromise
-      if (!this.mounted) return
-      this.saveGeneration++
-      const stateCommitted = new Promise<void>(resolve => this.setState({ conversation: [], fileModal: null }, resolve))
-      const service = this.getMacroAgentService()
-      const snapshot = this.activeUiRunSeq == null ? service.exportHistorySnapshot() : (this.committedSnapshot || service.exportHistorySnapshot())
-      if (this.activeUiRunSeq == null) this.committedSnapshot = snapshot
-      await stateCommitted
-      await this.commitSave(snapshot, this.saveGeneration, [])
-    } finally {
-      this.releaseTransition('clear')
-    }
+  // '+' menu "Xoá chat": delete the active session record itself (owner
+  // UAT: clearing messages left an empty session in the list). Same path as
+  // the session panel's Xoá button.
+  deleteActiveSession = async () => {
+    if (!this.activeSessionId) return
+    const id = this.activeSessionId
+    Modal.confirm({
+      title: t('aiChat.sessionDeleteConfirm'),
+      okText: t('aiChat.sessionDeleteConfirmOk'),
+      cancelText: t('aiChat.sessionDeleteConfirmCancel'),
+      onOk: async () => { await this.deleteStoredSession(id) }
+    })
+  }
+
+  // Header quick-new-session button: create, then land the caret in the
+  // composer because this click was an explicit user gesture in the pane.
+  handleHeaderNewChat = async () => {
+    const beforeSeq = this.runSeq
+    await this.newChat()
+    // Only land the caret when creation actually ran (runSeq bumped) and the
+    // user has not moved focus to another control while it was in flight.
+    if (!this.mounted || this.runSeq === beforeSeq) return
+    const active = document.activeElement as HTMLElement | null
+    if (active && active !== document.body && !(active.classList && active.classList.contains('ai-session-new-button'))) return
+    this.focusComposerIfAllowed()
   }
 
   // ------------------------------------------------------------ persist
@@ -1895,6 +1903,21 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             >
               <span className="ai-session-bar-title">{this.state.activeMeta ? this.state.activeMeta.title : t('aiChat.sessionUntitled')}</span>
             </button>
+            <button
+              type="button"
+              className="ai-session-new-button"
+              aria-label={t('aiChat.newChat')}
+              title={t('aiChat.newChat')}
+              disabled={!this.state.isHydrated}
+              onClick={this.handleHeaderNewChat}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+                <path d="M13.5 6.5l4 4" />
+                <path d="M16 19h6" />
+                <path d="M19 16v6" />
+              </svg>
+            </button>
             {this.state.sessionTransition ? <span className="ai-session-transition" role="status">{t('common.loading')}</span> : null}
           </div>
           <div ref={this.conversationRef} className="ai-conversation" onScroll={this.onConversationScroll}>
@@ -2100,12 +2123,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               items: [
                 { key: 'attach', label: (<Tooltip title={t('aiChat.attachTooltip')}><span>{t('aiChat.attachMenuItem')}</span></Tooltip>) },
                 { key: 'new', label: this.state.processRunning ? t('aiChat.newChatRunning') : t('aiChat.newChat'), disabled: !this.state.isHydrated },
-                { key: 'clear', label: t('aiChat.clearChat'), disabled: !this.state.isHydrated || this.state.conversation.length === 0 }
+                { key: 'clear', label: t('aiChat.clearChat'), disabled: !this.state.isHydrated || !this.activeSessionId }
               ],
               onClick: ({ key }) => {
                 if (key === 'attach' && this.attachFileInput) this.attachFileInput.click()
                 if (key === 'new') this.newChat()
-                if (key === 'clear') this.clearChat()
+                if (key === 'clear') this.deleteActiveSession()
               }
             }}>
               <Button
