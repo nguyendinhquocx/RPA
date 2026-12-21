@@ -1,4 +1,4 @@
-import { FileMarkdownOutlined, FolderAddOutlined, FolderOpenOutlined, FolderOutlined, ReloadOutlined } from '@ant-design/icons';
+import { FileMarkdownOutlined, FolderAddOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Input, Modal, Tooltip, message } from 'antd';
 import keycode from 'keycode';
 import React from 'react';
@@ -52,10 +52,7 @@ class Files extends React.Component {
     folderToImport: '/',
     skillsTree: [],
     skillsAvailable: false,
-    skillsPartial: false,
-    skillsRootOpen: false,
-    expandedSkills: {},
-    expandedAssets: {}
+    skillsPartial: false
   }
 
   mounted = false
@@ -244,16 +241,27 @@ class Files extends React.Component {
   }
 
   onClickMacroNode = (data, paths, e) => {
+    if (this.isSyntheticEntry(data)) {
+      this.openSyntheticEntry(data)
+      return
+    }
     if (data.type === FileNodeType.File) {
       this.changeTestCase(data.id)
     }
   }
 
-  onContextMenuNode = (data, paths, e) => this.showContextMenuForEntry(data, e)
+  onContextMenuNode = (data, paths, e) => {
+    if (this.isSyntheticEntry(data)) {
+      if (e && e.stopPropagation) e.stopPropagation()
+      return
+    }
+    this.showContextMenuForEntry(data, e)
+  }
 
   onToggleNode = (data, paths) => this.props.updateMacroExtra(data.id, { folded: !data.folded })
 
   onMoveNode = (sourceId, targetId, isDirectory) => {
+    if (String(sourceId).startsWith('__rpa-') || String(targetId).startsWith('__rpa-')) return Promise.resolve()
     this.props.macroMoveEntry({
       entryId:  sourceId,
       dirId:    targetId,
@@ -262,6 +270,10 @@ class Files extends React.Component {
   }
 
   onDoubleClickNode = (data, paths, e) => {
+    if (this.isSyntheticEntry(data)) {
+      this.openSyntheticEntry(data)
+      return
+    }
     if (data.type === FileNodeType.File) {
       this.playTestCase(data.id)
     }
@@ -292,10 +304,17 @@ class Files extends React.Component {
     this.bindKeydown()
     this.applyTreeViewScrollTop()
     this.loadSkills()
+    // Agent-side skill writes/deletes emit 'skills' events: refresh the
+    // synthetic Skills folder without waiting for a remount/config change.
+    this.unsubscribeSkills = getAgentContextService().onAgentContextChanged((event) => {
+      if (event && event.type === 'skills') this.loadSkills()
+    })
   }
 
   componentWillUnmount () {
     this.mounted = false
+    if (this.unsubscribeSkills) this.unsubscribeSkills()
+    this.unbindKeydown()
   }
 
   loadSkills = () => {
@@ -319,66 +338,68 @@ class Files extends React.Component {
     this.props.updateUI({ sidebarTab: 'Macro', agentContextView: false, skillFileView: `${slug}/${rel}` })
   }
 
-  toggleSkill = (slug) => {
-    this.setState(prev => ({ expandedSkills: { ...prev.expandedSkills, [slug]: !prev.expandedSkills[slug] } }))
+  isSyntheticEntry = (data) => !!(data && typeof data.entryPath === 'string' && data.entryPath.startsWith('__rpa-'))
+
+  openAgentsView = () => {
+    if (!getAgentContextService().getHomeSnapshot().available) {
+      message.warning(t('files.agentContextNeedsXFile'))
+      return
+    }
+    this.props.updateUI({ sidebarTab: 'Macro', agentContextView: true, skillFileView: null })
   }
 
-  toggleAssets = (slug) => {
-    this.setState(prev => ({ expandedAssets: { ...prev.expandedAssets, [slug]: !prev.expandedAssets[slug] } }))
+  openSyntheticEntry = (data) => {
+    if (data.entryPath === '__rpa-agents__') {
+      this.openAgentsView()
+      return
+    }
+    if (data.entryPath.startsWith('__rpa-skill-file__:')) {
+      const rel = data.entryPath.slice('__rpa-skill-file__:'.length)
+      const slug = rel.split('/')[0]
+      this.openSkillFile(slug, rel.slice(slug.length + 1))
+    }
   }
 
-  // Tree-shaped like the macro folders (owner UAT round 2): collapsed by
-  // default, expand root -> skill -> assets on demand.
-  renderSkillsSection () {
-    const rootOpen = this.state.skillsRootOpen
-    return (
-      <div className="files-skills-section">
-        <div className={this.state.skillsAvailable ? 'files-skills-header' : 'files-skills-header is-disabled'}>
-          <button type="button" className="files-skills-root-toggle" aria-expanded={rootOpen && this.state.skillsAvailable} onClick={() => this.setState(prev => ({ skillsRootOpen: !prev.skillsRootOpen }))}>
-            {rootOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
-            <span>{t('files.skillsSection')}</span>
-          </button>
-          <button type="button" className="files-skills-reload" aria-label={t('files.reloadTitle')} onClick={this.loadSkills}><ReloadOutlined /></button>
-        </div>
-        {this.state.skillsPartial ? <div className="files-skills-empty">{t('files.skillsPartial')}</div> : null}
-        {rootOpen && this.state.skillsAvailable ? (
-          this.state.skillsTree.length === 0 ? (
-            <div className="files-skills-empty">{t('files.skillsEmpty')}</div>
-          ) : this.state.skillsTree.map(skill => {
-            const skillOpen = !!this.state.expandedSkills[skill.slug]
-            const assetsOpen = !!this.state.expandedAssets[skill.slug]
-            const directFiles = skill.files.filter(rel => !rel.startsWith('assets/'))
-            const assetFiles = skill.files.filter(rel => rel.startsWith('assets/'))
-            return (
-              <div key={skill.slug} className="files-skill-group">
-                <button type="button" className="files-skill-slug" aria-expanded={skillOpen} onClick={() => this.toggleSkill(skill.slug)}>
-                  {skillOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
-                  <span>{skill.slug}</span>
-                </button>
-                {skillOpen ? (
-                  <div className="files-skill-files">
-                    {directFiles.map(rel => (
-                      <button key={rel} type="button" className="files-skill-file" onClick={() => this.openSkillFile(skill.slug, rel)}>{rel}</button>
-                    ))}
-                    {assetFiles.length ? (
-                      <React.Fragment>
-                        <button type="button" className="files-skill-assets-toggle" aria-expanded={assetsOpen} onClick={() => this.toggleAssets(skill.slug)}>
-                          {assetsOpen ? <FolderOpenOutlined /> : <FolderOutlined />}
-                          <span>{t('files.skillsAssetsFolder')}</span>
-                        </button>
-                        {assetsOpen ? assetFiles.map(rel => (
-                          <button key={rel} type="button" className="files-skill-file files-skill-asset-file" onClick={() => this.openSkillFile(skill.slug, rel)}>{rel.slice('assets/'.length)}</button>
-                        )) : null}
-                      </React.Fragment>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            )
-          })
-        ) : null}
-      </div>
-    )
+  // AGENTS.md as first FILE and Skills as first FOLDER of the macro tree
+  // itself (owner UAT round 4): synthetic nodes merged at render so spacing,
+  // icons and expansion match macro rows exactly. Folded state rides the
+  // same macrosExtra toggle as real folders.
+  buildSyntheticTreeNodes = () => {
+    const foldedOf = (id) => {
+      const extra = this.props.macrosExtra && this.props.macrosExtra[id]
+      return extra && typeof extra.folded === 'boolean' ? extra.folded : true
+    }
+    const fileNode = (id, name) => ({ id, type: FileNodeType.File, name, entryPath: id, className: '', children: [], folded: false })
+    const folderNode = (id, name, children) => ({ id, type: FileNodeType.Folder, name, entryPath: id, className: '', children, folded: foldedOf(id) })
+    const agentsNode = fileNode('__rpa-agents__', t('files.agentContextRowLabel'))
+    let skillsNode = null
+    if (this.state.skillsAvailable) {
+      skillsNode = folderNode('__rpa-skills__', t('files.skillsSection'), this.state.skillsTree.map(skill => {
+        const children = skill.files
+          .filter(rel => !rel.startsWith('assets/'))
+          .map(rel => fileNode(`__rpa-skill-file__:${skill.slug}/${rel}`, rel))
+        const assetFiles = skill.files.filter(rel => rel.startsWith('assets/'))
+        if (assetFiles.length) {
+          children.push(folderNode(`__rpa-skill-assets__:${skill.slug}`, t('files.skillsAssetsFolder'), assetFiles.map(rel => fileNode(`__rpa-skill-file__:${skill.slug}/${rel}`, rel.slice('assets/'.length)))))
+        }
+        return folderNode(`__rpa-skill__:${skill.slug}`, skill.slug, children)
+      }))
+    }
+    return { agentsNode, skillsNode }
+  }
+
+  mergeSyntheticTreeNodes = (nodes) => {
+    const { agentsNode, skillsNode } = this.buildSyntheticTreeNodes()
+    const merged = [...nodes]
+    const firstFileIdx = merged.findIndex(node => node.type === FileNodeType.File)
+    if (firstFileIdx >= 0) merged.splice(firstFileIdx, 0, agentsNode)
+    else merged.unshift(agentsNode)
+    if (skillsNode) {
+      const firstFolderIdx = merged.findIndex(node => node.type === FileNodeType.Folder)
+      if (firstFolderIdx >= 0) merged.splice(firstFolderIdx, 0, skillsNode)
+      else merged.push(skillsNode)
+    }
+    return merged
   }
 
   bindKeydown () {
@@ -420,6 +441,7 @@ class Files extends React.Component {
 
   renderMacros () {
     const { filteredMacroFileNodeData } = this.props
+    const mergedNodes = this.mergeSyntheticTreeNodes(filteredMacroFileNodeData)
 
     if (this.props.isLoadingMacros && this.props.isMacroFolderNodeListEmpty) {
       return <div className="no-data">{t('files.loadingMacros')}</div>
@@ -429,15 +451,29 @@ class Files extends React.Component {
     // flow. A filter with no hits keeps the plain "No macro found" below.
     if (this.props.isMacroFolderNodeListEmpty && filteredMacroFileNodeData.length === 0) {
       return (
-        <div className="files-empty-cta">
-          <p className="cta-title">{t('files.emptyTitle')}</p>
-          <p className="cta-text">
-            {t('files.emptyText')}
-          </p>
-          <Button type="primary" onClick={() => this.props.updateUI({ sidebarTab: 'AiChat' })}>
-            {t('files.emptyOpenChat')}
-          </Button>
-        </div>
+        <React.Fragment>
+          <div className="files-empty-cta">
+            <p className="cta-title">{t('files.emptyTitle')}</p>
+            <p className="cta-text">
+              {t('files.emptyText')}
+            </p>
+            <Button type="primary" onClick={() => this.props.updateUI({ sidebarTab: 'AiChat' })}>
+              {t('files.emptyOpenChat')}
+            </Button>
+          </div>
+          <div className="sidebar-macros">
+            {this.state.skillsPartial ? <div className="files-skills-partial">{t('files.skillsPartial')}</div> : null}
+            <FileTree
+              nodes={mergedNodes}
+              rootPath={getStorageManager().getMacroStorage().dirPath('')}
+              onClick={this.onClickMacroNode}
+              onContextMenu={this.onContextMenuNode}
+              onToggle={this.onToggleNode}
+              onMove={this.onMoveNode}
+              onDoubleClick={this.onDoubleClickNode}
+            />
+          </div>
+        </React.Fragment>
       )
     }
 
@@ -449,8 +485,9 @@ class Files extends React.Component {
             <p className="no-data-hint">{t('files.noMatchHint')}</p>
           </div>
         ) : null}
+        {this.state.skillsPartial ? <div className="files-skills-partial">{t('files.skillsPartial')}</div> : null}
         <FileTree
-          nodes={filteredMacroFileNodeData}
+          nodes={mergedNodes}
           rootPath={getStorageManager().getMacroStorage().dirPath('')}
           onClick={this.onClickMacroNode}
           onContextMenu={this.onContextMenuNode}
@@ -1082,11 +1119,11 @@ class Files extends React.Component {
 
   render () {
     if (!this.props.shouldLoadResources) {
-      return <div className="files-tree-view-container">{this.renderAgentContextRow()}{this.renderSkillsSection()}{this.renderShowListAction()}</div>
+      return <div className="files-tree-view-container">{this.renderAgentContextRow()}{this.renderShowListAction()}</div>
     }
 
     if (this.props.isPlaying && this.props.macros.length > config.performanceLimit.fileCount) {
-      return <div className="files-tree-view-container">{this.renderAgentContextRow()}{this.renderSkillsSection()}<div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div></div>
+      return <div className="files-tree-view-container">{this.renderAgentContextRow()}<div className="hidden-during-replay">{t('files.hiddenDuringReplay')}</div></div>
     }
 
     return (
@@ -1127,8 +1164,6 @@ class Files extends React.Component {
             </Button>
           ) : null}
         </div>
-        {this.renderAgentContextRow()}
-        {this.renderSkillsSection()}
         {this.renderMacros()}
         {this.renderRenameModal()}
       </div>
@@ -1152,6 +1187,7 @@ export default connect(
     config: state.config,
     searchText: state.macroQuery,
     filteredMacroFileNodeData: getFilteredMacroFileNodeData(state),
+    macrosExtra: state.editor.macrosExtra,
     canUseKeyboardShortcuts: isFocusOnSidebar(state)
   }),
   dispatch => bindActionCreators({...actions, ...simpleActions}, dispatch)

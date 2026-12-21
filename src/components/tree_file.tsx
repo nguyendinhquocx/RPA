@@ -133,6 +133,10 @@ export class InternalFileTree extends React.Component<FileTreeProps, FileTreeSta
   }
 
   renderFileItemExtra = (data: FileNodeData, paths: number[]) => {
+    // Synthetic RPA nodes (AGENTS.md / Skills tree) have no macro context
+    // menu; hide the hover button instead of letting its click bubble into
+    // the row's open/toggle handling.
+    if (typeof data.entryPath === 'string' && data.entryPath.startsWith('__rpa-')) return null
     return (
       <MenuFoldOutlined
         className="more-button"

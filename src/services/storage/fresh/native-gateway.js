@@ -15,11 +15,14 @@ function randomToken () {
 }
 
 function markerKind (method) {
-  if (method.includes('delete')) return 'delete'
-  if (method.includes('move')) return 'move'
-  if (method.includes('copy')) return 'copy'
-  if (method.includes('create_directory')) return 'mkdir'
-  if (method.includes('remove_directory')) return 'rmdir'
+  // Exact names only: substring checks misclassify 'remove_directory'
+  // (contains 'move') as a move op, demanding a sourcePath it never has —
+  // that broke every directory removal routed through the gateway.
+  if (method === 'delete_file') return 'delete'
+  if (method === 'remove_directory') return 'rmdir'
+  if (method === 'create_directory') return 'mkdir'
+  if (method === 'move_file') return 'move'
+  if (method === 'copy_file') return 'copy'
   return 'write'
 }
 

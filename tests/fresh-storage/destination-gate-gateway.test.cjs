@@ -220,6 +220,16 @@ test('gateway mkdir/delete false settles while move false keeps marker', async (
   assert.ok(f.state[OPS] && Object.keys(f.state[OPS]).length === 1)
 })
 
+test('gateway remove_directory is rmdir kind, not move (no sourcePath demand)', async () => {
+  const f = storageFixture({ config: { storageMode: 'xfile' }, xfile: { rootDir: '/fixture/root' } })
+  const gw = createNativeGateway({ locks: f.locks, storage: f.storage, timeoutMs: 50 })
+  // Regression: 'remove_directory' contains 'move' — substring markerKind
+  // demanded sourcePath and broke every skills-tree directory removal.
+  assert.equal(await gw.write('remove_directory', { path: '/fixture/root/x' }, async () => true), true)
+  assert.equal(f.state[OPS], undefined)
+  await assert.rejects(gw.write('move_file', { path: '/fixture/root/a', targetPath: '/fixture/root/b' }, async () => true), /invalid native source path/)
+})
+
 test('expired probing claim and its ticket are both cleared lazily', async () => {
   const ticket = { token: 'ticket-expired', installedAt: 1, version: '10.0.0', extensionId: 'ext-fixture' }
   const claim = {
